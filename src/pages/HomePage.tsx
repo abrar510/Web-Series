@@ -13,7 +13,7 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
-  const [featuredShow, setFeaturedShow] = useState<TvShow | null>(null);
+  const [heroShows, setHeroShows] = useState<TvShow[]>([]);
   const [trendingShows, setTrendingShows] = useState<TvShow[]>([]);
   const [latestShows, setLatestShows] = useState<TvShow[]>([]);
   const [popularShows, setPopularShows] = useState<TvShow[]>([]);
@@ -28,7 +28,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     setError(null);
     try {
       const [featRes, trendRes, lateRes, popRes, recentEpRes, genreRes] = await Promise.all([
-        publicApi.getShows({ featured: true, limit: 1 }),
+        publicApi.getShows({ featured: true, limit: 6 }),
         publicApi.getShows({ trending: true, limit: 12 }),
         publicApi.getShows({ sort: 'newest', limit: 12 }),
         publicApi.getShows({ sort: 'rating', limit: 12 }),
@@ -37,10 +37,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       ]);
 
       const latest = lateRes?.shows || [];
-      const featured = featRes?.shows?.[0] || latest[0] || null;
+      const trending = trendRes?.shows?.length ? trendRes.shows : latest;
+      const featuredList = featRes?.shows || [];
 
-      setFeaturedShow(featured);
-      setTrendingShows(trendRes?.shows?.length ? trendRes.shows : latest);
+      const heroPool: TvShow[] = [];
+      const seenIds = new Set<string>();
+      for (const s of [...featuredList, ...trending, ...latest]) {
+        if (!seenIds.has(s.id)) {
+          seenIds.add(s.id);
+          heroPool.push(s);
+        }
+        if (heroPool.length >= (featuredList.length >= 2 ? 6 : 5)) break;
+      }
+
+      setHeroShows(heroPool);
+      setTrendingShows(trending);
       setLatestShows(latest);
       setPopularShows(popRes?.shows || []);
       setRecentEpisodes(Array.isArray(recentEpRes) ? recentEpRes : []);
@@ -81,7 +92,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     );
   }
 
-  const hasAnyShows = Boolean(featuredShow || latestShows.length > 0 || trendingShows.length > 0 || popularShows.length > 0);
+  const hasAnyShows = Boolean(heroShows.length > 0 || latestShows.length > 0 || trendingShows.length > 0 || popularShows.length > 0);
 
   if (!hasAnyShows) {
     return <EmptyState onGoToAdmin={() => onNavigate('/admin/login')} />;
@@ -89,9 +100,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6 sm:space-y-10 pb-16">
-      {featuredShow && (
+      {heroShows.length > 0 && (
         <HeroBanner
-          show={featuredShow}
+          shows={heroShows}
           onSelect={(slug) => onNavigate(`/tv-show/${slug}`)}
           onPlayTrailer={(id) => setActiveTrailerId(id)}
         />
