@@ -338,6 +338,15 @@ function hydrateEpisode<T extends Record<string, any>>(ep: T): T & { video_sourc
   };
 }
 
+function hydrateSeason<T extends Record<string, any>>(
+  sea: T
+): T & { all_episodes_video_sources: Array<{ label: string; type: string; url: string }> } {
+  return {
+    ...sea,
+    all_episodes_video_sources: parseVideoSources(sea.all_episodes_video_sources),
+  };
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -649,7 +658,10 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           all_episodes_count TEXT,
           all_episodes_resolution TEXT,
           all_episodes_language TEXT,
+          all_episodes_description TEXT,
+          all_episodes_source_type TEXT DEFAULT 'embed',
           all_episodes_watch_url TEXT,
+          all_episodes_video_sources TEXT DEFAULT '[]',
           all_episodes_external_url TEXT,
           download_link TEXT,
           release_date TEXT,
@@ -756,8 +768,17 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     if (!seasonCols.has('all_episodes_language')) {
       alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_language TEXT');
     }
+    if (!seasonCols.has('all_episodes_description')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_description TEXT');
+    }
+    if (!seasonCols.has('all_episodes_source_type')) {
+      alterStatements.push("ALTER TABLE seasons ADD COLUMN all_episodes_source_type TEXT DEFAULT 'embed'");
+    }
     if (!seasonCols.has('all_episodes_watch_url')) {
       alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_watch_url TEXT');
+    }
+    if (!seasonCols.has('all_episodes_video_sources')) {
+      alterStatements.push("ALTER TABLE seasons ADD COLUMN all_episodes_video_sources TEXT DEFAULT '[]'");
     }
     if (!seasonCols.has('all_episodes_external_url')) {
       alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_external_url TEXT');
@@ -1091,7 +1112,7 @@ export default {
             .prepare('SELECT * FROM seasons WHERE tv_show_id = ? AND is_published = 1 ORDER BY season_number ASC')
             .bind(show.id)
             .all();
-          return jsonResponse(results);
+          return jsonResponse(results.map(hydrateSeason));
         }
 
         if (sub === 'episodes') {
@@ -1124,14 +1145,15 @@ export default {
           .bind(show.id)
           .all<any>();
 
-        for (const season of seasonsRes.results) {
+        const hydratedSeasons = seasonsRes.results.map(hydrateSeason);
+        for (const season of hydratedSeasons) {
           const epsRes = await dbOrRes
             .prepare('SELECT * FROM episodes WHERE season_id = ? AND is_published = 1 ORDER BY display_order ASC, episode_number ASC')
             .bind(season.id)
             .all<any>();
-          season.episodes = epsRes.results.map(hydrateEpisode);
+          (season as any).episodes = epsRes.results.map(hydrateEpisode);
         }
-        show.seasons = seasonsRes.results;
+        show.seasons = hydratedSeasons;
 
         let related: any[] = [];
         if (genresRes.results.length > 0) {
@@ -1485,18 +1507,25 @@ export default {
             throw new Error('Unsafe season URL');
           }
           const sNum = Math.max(1, parseInt(sea.season_number, 10) || 1);
+          const sourceType = VALID_SOURCE_TYPES.has(sea.all_episodes_source_type) ? sea.all_episodes_source_type : 'embed';
+          const sanitizedSources = parseVideoSources(sea.all_episodes_video_sources);
           await dbOrRes
             .prepare(
               `INSERT INTO seasons (
                 id, tv_show_id, season_number, title, overview, poster_url,
-                all_episodes_count, all_episodes_resolution, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
+                all_episodes_count, all_episodes_resolution, all_episodes_language,
+                all_episodes_description, all_episodes_source_type, all_episodes_watch_url, all_episodes_video_sources,
+                all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 season_number = excluded.season_number, title = excluded.title, overview = excluded.overview,
                 poster_url = excluded.poster_url, all_episodes_count = excluded.all_episodes_count,
                 all_episodes_resolution = excluded.all_episodes_resolution, all_episodes_language = excluded.all_episodes_language,
+                all_episodes_description = excluded.all_episodes_description,
+                all_episodes_source_type = excluded.all_episodes_source_type,
                 all_episodes_watch_url = excluded.all_episodes_watch_url,
+                all_episodes_video_sources = excluded.all_episodes_video_sources,
                 all_episodes_external_url = excluded.all_episodes_external_url, download_link = excluded.download_link,
                 release_date = excluded.release_date, display_order = excluded.display_order,
                 is_published = excluded.is_published, updated_at = excluded.updated_at`
@@ -1511,7 +1540,10 @@ export default {
               String(sea.all_episodes_count ?? '').trim().slice(0, 80),
               String(sea.all_episodes_resolution ?? '').trim().slice(0, 60),
               String(sea.all_episodes_language ?? '').trim().slice(0, 80),
+              String(sea.all_episodes_description ?? '').trim(),
+              sourceType,
               String(sea.all_episodes_watch_url || '').trim(),
+              JSON.stringify(sanitizedSources),
               String(sea.all_episodes_external_url || '').trim(),
               String(sea.download_link || '').trim(),
               String(sea.release_date || '').trim(),
@@ -1965,7 +1997,7 @@ export default {
             .prepare('SELECT * FROM seasons WHERE tv_show_id = ? ORDER BY season_number ASC')
             .bind(showId)
             .all();
-          return jsonResponse(results);
+          return jsonResponse(results.map(hydrateSeason));
         }
 
         // GET/PUT/DELETE /api/admin/shows/:id & /api/admin/series/:id
@@ -1990,13 +2022,13 @@ export default {
 
             const seasons = (
               await dbOrRes.prepare('SELECT * FROM seasons WHERE tv_show_id = ? ORDER BY season_number ASC').bind(id).all<any>()
-            ).results;
+            ).results.map(hydrateSeason);
             for (const season of seasons) {
               const eps = await dbOrRes
                 .prepare('SELECT * FROM episodes WHERE season_id = ? ORDER BY display_order ASC, episode_number ASC')
                 .bind(season.id)
                 .all();
-              season.episodes = eps.results.map(hydrateEpisode);
+              (season as any).episodes = eps.results.map(hydrateEpisode);
             }
             show.seasons = seasons;
             return jsonResponse(show);
@@ -2109,7 +2141,10 @@ export default {
             all_episodes_count,
             all_episodes_resolution,
             all_episodes_language,
+            all_episodes_description,
+            all_episodes_source_type,
             all_episodes_watch_url,
+            all_episodes_video_sources,
             all_episodes_external_url,
             download_link,
             release_date,
@@ -2119,7 +2154,7 @@ export default {
             return jsonResponse({ error: 'TV Show ID and season number are required.' }, 400);
           }
           if (!isSafeMediaUrl(poster_url)) {
-            return jsonResponse({ error: 'Invalid season poster URL' }, 400);
+            return jsonResponse({ error: 'Invalid thumbnail / poster URL' }, 400);
           }
           if (
             !isSafeExternalUrl(all_episodes_watch_url) ||
@@ -2140,13 +2175,17 @@ export default {
 
           const id = generateId('sea');
           const now = new Date().toISOString();
+          const sourceType = VALID_SOURCE_TYPES.has(all_episodes_source_type) ? all_episodes_source_type : 'embed';
+          const sanitizedSources = parseVideoSources(all_episodes_video_sources);
           await dbOrRes
             .prepare(
               `INSERT INTO seasons (
                 id, tv_show_id, season_number, title, overview, poster_url,
-                all_episodes_count, all_episodes_resolution, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
+                all_episodes_count, all_episodes_resolution, all_episodes_language,
+                all_episodes_description, all_episodes_source_type, all_episodes_watch_url, all_episodes_video_sources,
+                all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -2158,7 +2197,10 @@ export default {
               String(all_episodes_count ?? '').trim().slice(0, 80),
               String(all_episodes_resolution ?? '').trim().slice(0, 60),
               String(all_episodes_language ?? '').trim().slice(0, 80),
+              String(all_episodes_description ?? '').trim(),
+              sourceType,
               String(all_episodes_watch_url || '').trim(),
+              JSON.stringify(sanitizedSources),
               String(all_episodes_external_url || '').trim(),
               String(download_link || '').trim(),
               String(release_date || '').trim(),
@@ -2183,54 +2225,104 @@ export default {
 
           if (method === 'PUT') {
             const body = await readJsonBody(request);
-            const season = await dbOrRes.prepare('SELECT tv_show_id FROM seasons WHERE id = ?').bind(id).first<{ tv_show_id: string }>();
-            if (!season) return jsonResponse({ error: 'Season not found' }, 404);
-            if (!isSafeMediaUrl(body?.poster_url)) return jsonResponse({ error: 'Invalid season poster URL' }, 400);
+            const existing = await dbOrRes.prepare('SELECT * FROM seasons WHERE id = ?').bind(id).first<any>();
+            if (!existing) return jsonResponse({ error: 'Season not found' }, 404);
+
+            const nextPoster = body?.poster_url !== undefined ? body.poster_url : existing.poster_url;
+            const nextWatchUrl = body?.all_episodes_watch_url !== undefined ? body.all_episodes_watch_url : existing.all_episodes_watch_url;
+            const nextExtUrl = body?.all_episodes_external_url !== undefined ? body.all_episodes_external_url : existing.all_episodes_external_url;
+            const nextDownloadUrl = body?.download_link !== undefined ? body.download_link : existing.download_link;
+
+            if (!isSafeMediaUrl(nextPoster)) return jsonResponse({ error: 'Invalid thumbnail / poster URL' }, 400);
             if (
-              !isSafeExternalUrl(body?.all_episodes_watch_url) ||
-              !isSafeExternalUrl(body?.all_episodes_external_url) ||
-              !isSafeExternalUrl(body?.download_link)
+              !isSafeExternalUrl(nextWatchUrl) ||
+              !isSafeExternalUrl(nextExtUrl) ||
+              !isSafeExternalUrl(nextDownloadUrl)
             ) {
               return jsonResponse({ error: 'Invalid All Episodes URL (must be http/https)' }, 400);
             }
 
-            const sNum = Math.max(1, parseInt(body.season_number, 10) || 1);
+            const sNum =
+              body?.season_number !== undefined
+                ? Math.max(1, parseInt(body.season_number, 10) || 1)
+                : existing.season_number;
             const dup = await dbOrRes
               .prepare('SELECT id FROM seasons WHERE tv_show_id = ? AND season_number = ? AND id != ?')
-              .bind(season.tv_show_id, sNum, id)
+              .bind(existing.tv_show_id, sNum, id)
               .first();
             if (dup) return jsonResponse({ error: `Season ${sNum} already exists for this TV series.` }, 400);
+
+            const nextTitle = body?.title !== undefined ? String(body.title || `Season ${sNum}`).trim() : existing.title;
+            const nextOverview = body?.overview !== undefined ? String(body.overview || '').trim() : existing.overview;
+            const nextCount =
+              body?.all_episodes_count !== undefined
+                ? String(body.all_episodes_count ?? '').trim().slice(0, 80)
+                : String(existing.all_episodes_count || '');
+            const nextResolution =
+              body?.all_episodes_resolution !== undefined
+                ? String(body.all_episodes_resolution ?? '').trim().slice(0, 60)
+                : String(existing.all_episodes_resolution || '');
+            const nextLanguage =
+              body?.all_episodes_language !== undefined
+                ? String(body.all_episodes_language ?? '').trim().slice(0, 80)
+                : String(existing.all_episodes_language || '');
+            const nextDescription =
+              body?.all_episodes_description !== undefined
+                ? String(body.all_episodes_description ?? '').trim()
+                : String(existing.all_episodes_description || '');
+            const nextSourceType =
+              body?.all_episodes_source_type !== undefined
+                ? VALID_SOURCE_TYPES.has(body.all_episodes_source_type)
+                  ? body.all_episodes_source_type
+                  : 'embed'
+                : existing.all_episodes_source_type || 'embed';
+            const nextSources =
+              body?.all_episodes_video_sources !== undefined
+                ? JSON.stringify(parseVideoSources(body.all_episodes_video_sources))
+                : typeof existing.all_episodes_video_sources === 'string'
+                ? existing.all_episodes_video_sources
+                : JSON.stringify(parseVideoSources(existing.all_episodes_video_sources));
+            const nextReleaseDate =
+              body?.release_date !== undefined ? String(body.release_date || '').trim() : String(existing.release_date || '');
+            const nextOrder =
+              body?.display_order !== undefined ? parseInt(body.display_order, 10) || sNum : existing.display_order || sNum;
+            const nextPublished = body?.is_published !== undefined ? (body.is_published ? 1 : 0) : existing.is_published;
 
             const now = new Date().toISOString();
             await dbOrRes
               .prepare(
                 `UPDATE seasons SET
                   season_number = ?, title = ?, overview = ?, poster_url = ?,
-                  all_episodes_count = ?, all_episodes_resolution = ?, all_episodes_language = ?, all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
+                  all_episodes_count = ?, all_episodes_resolution = ?, all_episodes_language = ?,
+                  all_episodes_description = ?, all_episodes_source_type = ?, all_episodes_watch_url = ?, all_episodes_video_sources = ?,
+                  all_episodes_external_url = ?, download_link = ?, release_date = ?,
                   display_order = ?, is_published = ?, updated_at = ?
                 WHERE id = ?`
               )
               .bind(
                 sNum,
-                String(body.title || `Season ${sNum}`).trim(),
-                String(body.overview || '').trim(),
-                normalizeMediaUrl(body.poster_url),
-                String(body.all_episodes_count ?? '').trim().slice(0, 80),
-                String(body.all_episodes_resolution ?? '').trim().slice(0, 60),
-                String(body.all_episodes_language ?? '').trim().slice(0, 80),
-                String(body.all_episodes_watch_url || '').trim(),
-                String(body.all_episodes_external_url || '').trim(),
-                String(body.download_link || '').trim(),
-                String(body.release_date || '').trim(),
-                parseInt(body.display_order, 10) || sNum,
-                body.is_published ? 1 : 0,
+                nextTitle,
+                nextOverview,
+                normalizeMediaUrl(nextPoster),
+                nextCount,
+                nextResolution,
+                nextLanguage,
+                nextDescription,
+                nextSourceType,
+                String(nextWatchUrl || '').trim(),
+                nextSources,
+                String(nextExtUrl || '').trim(),
+                String(nextDownloadUrl || '').trim(),
+                nextReleaseDate,
+                nextOrder,
+                nextPublished,
                 now,
                 id
               )
               .run();
 
             await dbOrRes.prepare('UPDATE episodes SET season_number = ? WHERE season_id = ?').bind(sNum, id).run();
-            await dbOrRes.prepare('UPDATE tv_shows SET updated_at = ? WHERE id = ?').bind(now, season.tv_show_id).run();
+            await dbOrRes.prepare('UPDATE tv_shows SET updated_at = ? WHERE id = ?').bind(now, existing.tv_show_id).run();
             return jsonResponse({ success: true });
           }
 

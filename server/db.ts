@@ -92,8 +92,17 @@ function applyAdditiveMigrations(db: SqlJsDatabase): void {
   if (!seasonCols.has('all_episodes_language')) {
     db.run('ALTER TABLE seasons ADD COLUMN all_episodes_language TEXT;');
   }
+  if (!seasonCols.has('all_episodes_description')) {
+    db.run('ALTER TABLE seasons ADD COLUMN all_episodes_description TEXT;');
+  }
+  if (!seasonCols.has('all_episodes_source_type')) {
+    db.run("ALTER TABLE seasons ADD COLUMN all_episodes_source_type TEXT DEFAULT 'embed';");
+  }
   if (!seasonCols.has('all_episodes_watch_url')) {
     db.run('ALTER TABLE seasons ADD COLUMN all_episodes_watch_url TEXT;');
+  }
+  if (!seasonCols.has('all_episodes_video_sources')) {
+    db.run("ALTER TABLE seasons ADD COLUMN all_episodes_video_sources TEXT DEFAULT '[]';");
   }
   if (!seasonCols.has('all_episodes_external_url')) {
     db.run('ALTER TABLE seasons ADD COLUMN all_episodes_external_url TEXT;');

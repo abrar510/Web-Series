@@ -63,7 +63,10 @@ export interface Season {
   all_episodes_count?: string;
   all_episodes_resolution?: string;
   all_episodes_language?: string;
+  all_episodes_description?: string;
+  all_episodes_source_type?: 'embed' | 'youtube' | 'hls' | 'direct';
   all_episodes_watch_url?: string;
+  all_episodes_video_sources?: VideoSource[];
   all_episodes_external_url?: string;
   download_link?: string;
   release_date?: string;

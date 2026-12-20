@@ -37,14 +37,27 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     season_number: 1,
     title: '',
     overview: '',
+    release_date: '',
+    is_published: true,
+  });
+
+  // All Episodes Links Modal / Form
+  const [showAllEpisodesModal, setShowAllEpisodesModal] = useState(false);
+  const [editingAllEpisodesSeason, setEditingAllEpisodesSeason] = useState<Season | null>(null);
+  const [showAllThumbPicker, setShowAllThumbPicker] = useState(false);
+  const [allThumbPreviewError, setAllThumbPreviewError] = useState(false);
+  const [uploadingAllThumb, setUploadingAllThumb] = useState(false);
+  const [allEpisodesForm, setAllEpisodesForm] = useState({
     all_episodes_count: '',
     all_episodes_resolution: '',
     all_episodes_language: '',
+    all_episodes_description: '',
+    poster_url: '',
+    all_episodes_source_type: 'embed' as 'embed' | 'youtube' | 'hls' | 'direct',
     all_episodes_watch_url: '',
+    all_episodes_video_sources: [] as VideoSource[],
     all_episodes_external_url: '',
     download_link: '',
-    release_date: '',
-    is_published: true,
   });
 
   // Episode Modal / Form
@@ -103,6 +116,10 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     setThumbPreviewError(false);
   }, [episodeForm.thumbnail_url]);
 
+  useEffect(() => {
+    setAllThumbPreviewError(false);
+  }, [allEpisodesForm.poster_url]);
+
   // When selectedShowId changes, load seasons
   useEffect(() => {
     if (!selectedShowId) {
@@ -158,12 +175,6 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: nextNum,
       title: `Season ${nextNum}`,
       overview: '',
-      all_episodes_count: '',
-      all_episodes_resolution: '',
-      all_episodes_language: '',
-      all_episodes_watch_url: '',
-      all_episodes_external_url: '',
-      download_link: '',
       release_date: '',
       is_published: true,
     });
@@ -177,12 +188,6 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: s.season_number,
       title: s.title,
       overview: s.overview || '',
-      all_episodes_count: s.all_episodes_count || '',
-      all_episodes_resolution: s.all_episodes_resolution || '',
-      all_episodes_language: s.all_episodes_language || '',
-      all_episodes_watch_url: s.all_episodes_watch_url || '',
-      all_episodes_external_url: s.all_episodes_external_url || '',
-      download_link: s.download_link || '',
       release_date: s.release_date || '',
       is_published: Boolean(s.is_published),
     });
@@ -223,6 +228,119 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       setShowSeasonModal(false);
     } catch (err: any) {
       setModalError(err?.message || 'Failed to save season');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // --- All Episodes Links Actions ---
+  const handleOpenAllEpisodesModal = (s: Season) => {
+    setEditingAllEpisodesSeason(s);
+    setAllEpisodesForm({
+      all_episodes_count: s.all_episodes_count || '',
+      all_episodes_resolution: s.all_episodes_resolution || '',
+      all_episodes_language: s.all_episodes_language || '',
+      all_episodes_description: s.all_episodes_description || '',
+      poster_url: s.poster_url || '',
+      all_episodes_source_type: s.all_episodes_source_type || 'embed',
+      all_episodes_watch_url: s.all_episodes_watch_url || '',
+      all_episodes_video_sources: Array.isArray(s.all_episodes_video_sources)
+        ? s.all_episodes_video_sources
+        : [],
+      all_episodes_external_url: s.all_episodes_external_url || '',
+      download_link: s.download_link || '',
+    });
+    setShowAllThumbPicker(false);
+    setModalError(null);
+    setShowAllEpisodesModal(true);
+  };
+
+  const handleAllThumbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setModalError(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError('Thumbnail file exceeds 5MB limit.');
+      return;
+    }
+
+    setUploadingAllThumb(true);
+    try {
+      const res = await adminApi.uploadFile(file);
+      setAllEpisodesForm((prev) => ({ ...prev, poster_url: res.url }));
+      setMediaAssets((prev) => [res.asset, ...prev]);
+    } catch (err: any) {
+      setModalError(err?.message || 'Thumbnail upload failed. Paste an HTTPS image URL instead.');
+    } finally {
+      setUploadingAllThumb(false);
+    }
+  };
+
+  const handleAddAllSource = () => {
+    setAllEpisodesForm((prev) => ({
+      ...prev,
+      all_episodes_video_sources: [
+        ...prev.all_episodes_video_sources,
+        {
+          label: `Server ${prev.all_episodes_video_sources.length + 2}`,
+          type: 'embed',
+          url: '',
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateAllSource = (index: number, patch: Partial<VideoSource>) => {
+    setAllEpisodesForm((prev) => ({
+      ...prev,
+      all_episodes_video_sources: prev.all_episodes_video_sources.map((src, idx) =>
+        idx === index ? { ...src, ...patch } : src
+      ),
+    }));
+  };
+
+  const handleRemoveAllSource = (index: number) => {
+    setAllEpisodesForm((prev) => ({
+      ...prev,
+      all_episodes_video_sources: prev.all_episodes_video_sources.filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const handleSaveAllEpisodes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAllEpisodesSeason) return;
+    setSaving(true);
+    setModalError(null);
+
+    const cleanedSources = allEpisodesForm.all_episodes_video_sources.filter(
+      (s) => s.url.trim().length > 0
+    );
+    const payload = {
+      all_episodes_count: allEpisodesForm.all_episodes_count.trim(),
+      all_episodes_resolution: allEpisodesForm.all_episodes_resolution.trim(),
+      all_episodes_language: allEpisodesForm.all_episodes_language.trim(),
+      all_episodes_description: allEpisodesForm.all_episodes_description.trim(),
+      poster_url: normalizeImageUrl(allEpisodesForm.poster_url) || allEpisodesForm.poster_url.trim(),
+      all_episodes_source_type: allEpisodesForm.all_episodes_source_type,
+      all_episodes_watch_url: allEpisodesForm.all_episodes_watch_url.trim(),
+      all_episodes_video_sources: cleanedSources,
+      all_episodes_external_url: allEpisodesForm.all_episodes_external_url.trim(),
+      download_link: allEpisodesForm.download_link.trim(),
+    };
+
+    try {
+      const res = await adminApi.updateSeason(editingAllEpisodesSeason.id, payload);
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setPageError(`Saved locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+      } else {
+        setPageError(null);
+      }
+      await refreshCounts();
+      setShowAllEpisodesModal(false);
+    } catch (err: any) {
+      setModalError(err?.message || 'Failed to save All Episodes links');
     } finally {
       setSaving(false);
     }
@@ -593,7 +711,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   {currentSeason && (
                     <button
                       type="button"
-                      onClick={() => handleOpenEditSeason(currentSeason)}
+                      onClick={() => handleOpenAllEpisodesModal(currentSeason)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <Edit2 className="w-3.5 h-3.5 text-rose-500" />
@@ -799,104 +917,6 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 />
               </div>
 
-              <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3">
-                <span className="block text-xs font-semibold text-neutral-200">
-                  All Episodes Row Settings (Optional)
-                </span>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1">
-                      Episode Count
-                    </label>
-                    <input
-                      type="text"
-                      value={seasonForm.all_episodes_count}
-                      onChange={(e) =>
-                        setSeasonForm({ ...seasonForm, all_episodes_count: e.target.value })
-                      }
-                      placeholder="e.g. 5 Episodes"
-                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1">
-                      Resolution
-                    </label>
-                    <input
-                      type="text"
-                      value={seasonForm.all_episodes_resolution}
-                      onChange={(e) =>
-                        setSeasonForm({ ...seasonForm, all_episodes_resolution: e.target.value })
-                      }
-                      placeholder="e.g. 1080p, 720p"
-                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-300 mb-1">
-                      Language
-                    </label>
-                    <input
-                      type="text"
-                      value={seasonForm.all_episodes_language}
-                      onChange={(e) =>
-                        setSeasonForm({ ...seasonForm, all_episodes_language: e.target.value })
-                      }
-                      placeholder="e.g. Hindi, Dual Audio"
-                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    All Episodes Watch URL
-                  </label>
-                  <input
-                    type="url"
-                    value={seasonForm.all_episodes_watch_url}
-                    onChange={(e) =>
-                      setSeasonForm({ ...seasonForm, all_episodes_watch_url: e.target.value })
-                    }
-                    placeholder="https://... (playlist, embed, or full collection watch URL)"
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    All Episodes External Stream URL
-                  </label>
-                  <input
-                    type="url"
-                    value={seasonForm.all_episodes_external_url}
-                    onChange={(e) =>
-                      setSeasonForm({ ...seasonForm, all_episodes_external_url: e.target.value })
-                    }
-                    placeholder="https://... (external streaming collection link)"
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">
-                    All Episodes Download URL
-                  </label>
-                  <input
-                    type="url"
-                    value={seasonForm.download_link}
-                    onChange={(e) =>
-                      setSeasonForm({ ...seasonForm, download_link: e.target.value })
-                    }
-                    placeholder="https://... (ZIP / Drive folder / full collection download link)"
-                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
-                  />
-                </div>
-              </div>
-
               <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -923,6 +943,344 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Season'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* All Episodes Links Modal (matches Add New Episode layout) */}
+      {showAllEpisodesModal && editingAllEpisodesSeason && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-bold text-white">
+              All Episodes Links ({editingAllEpisodesSeason.title || `Season ${editingAllEpisodesSeason.season_number}`})
+            </h3>
+
+            {modalError && (
+              <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveAllEpisodes} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Episode Count
+                  </label>
+                  <input
+                    type="text"
+                    value={allEpisodesForm.all_episodes_count}
+                    onChange={(e) =>
+                      setAllEpisodesForm({ ...allEpisodesForm, all_episodes_count: e.target.value })
+                    }
+                    placeholder="e.g. 5 Episodes, 20 Episodes"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Resolution
+                  </label>
+                  <input
+                    type="text"
+                    value={allEpisodesForm.all_episodes_resolution}
+                    onChange={(e) =>
+                      setAllEpisodesForm({
+                        ...allEpisodesForm,
+                        all_episodes_resolution: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. 1080p, 720p"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Language
+                  </label>
+                  <input
+                    type="text"
+                    value={allEpisodesForm.all_episodes_language}
+                    onChange={(e) =>
+                      setAllEpisodesForm({ ...allEpisodesForm, all_episodes_language: e.target.value })
+                    }
+                    placeholder="e.g. Hindi, Dual Audio"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  All Episodes Synopsis
+                </label>
+                <textarea
+                  rows={2}
+                  value={allEpisodesForm.all_episodes_description}
+                  onChange={(e) =>
+                    setAllEpisodesForm({
+                      ...allEpisodesForm,
+                      all_episodes_description: e.target.value,
+                    })
+                  }
+                  placeholder="Collection description for the All Episodes row..."
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                />
+              </div>
+
+              {/* All Episodes Thumbnail URL & Preview */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-neutral-300">
+                  All Episodes Thumbnail URL (HTTPS, 16:9)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={allEpisodesForm.poster_url}
+                    onChange={(e) =>
+                      setAllEpisodesForm({ ...allEpisodesForm, poster_url: e.target.value })
+                    }
+                    placeholder="https://image.tmdb.org/t/p/w500/..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                  {mediaAssets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllThumbPicker((prev) => !prev)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium cursor-pointer shrink-0"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Library</span>
+                    </button>
+                  )}
+                  {r2Configured && (
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium cursor-pointer transition-colors shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingAllThumb ? 'Uploading...' : 'Upload to R2'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={uploadingAllThumb}
+                        onChange={handleAllThumbUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {showAllThumbPicker && mediaAssets.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
+                    {mediaAssets.map((asset) => (
+                      <button
+                        type="button"
+                        key={asset.id}
+                        onClick={() => {
+                          setAllEpisodesForm((prev) => ({ ...prev, poster_url: asset.url }));
+                          setShowAllThumbPicker(false);
+                        }}
+                        className="rounded overflow-hidden border border-neutral-800 hover:border-rose-500 cursor-pointer aspect-video bg-neutral-900"
+                      >
+                        <SmartImage
+                          src={asset.url}
+                          alt={asset.filename}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {allEpisodesForm.poster_url.trim() && (
+                  <div className="flex items-center gap-3 pt-1">
+                    <div className="w-32 aspect-video rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 shrink-0 flex items-center justify-center">
+                      <SmartImage
+                        src={allEpisodesForm.poster_url}
+                        alt="All Episodes thumbnail preview"
+                        eager
+                        onStatusChange={(s) => setAllThumbPreviewError(s === 'error')}
+                        className="w-full h-full object-cover"
+                        fallback={
+                          <span className="text-[10px] text-rose-400 text-center px-1">
+                            Invalid image
+                          </span>
+                        }
+                      />
+                    </div>
+                    <span className="text-[11px] text-neutral-400">
+                      {allThumbPreviewError
+                        ? 'Could not load thumbnail preview. Check the HTTPS URL.'
+                        : 'All Episodes thumbnail preview ready.'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Primary All Episodes Watch Source */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Primary Source Type
+                  </label>
+                  <select
+                    value={allEpisodesForm.all_episodes_source_type}
+                    onChange={(e) =>
+                      setAllEpisodesForm({
+                        ...allEpisodesForm,
+                        all_episodes_source_type: e.target.value as
+                          | 'embed'
+                          | 'youtube'
+                          | 'hls'
+                          | 'direct',
+                      })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 cursor-pointer"
+                  >
+                    <option value="embed">Embed (iframe)</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="hls">HLS Stream (.m3u8)</option>
+                    <option value="direct">Direct MP4 / WebM</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    All Episodes Watch URL (Primary Video Stream / Embed URL)
+                  </label>
+                  <input
+                    type="text"
+                    value={allEpisodesForm.all_episodes_watch_url}
+                    onChange={(e) =>
+                      setAllEpisodesForm({
+                        ...allEpisodesForm,
+                        all_episodes_watch_url: e.target.value,
+                      })
+                    }
+                    placeholder="https://www.youtube.com/watch?v=... or collection watch URL"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Multi-Source Mirrors */}
+              <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-neutral-200">
+                    Additional Stream Mirrors (Optional)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddAllSource}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Source</span>
+                  </button>
+                </div>
+
+                {allEpisodesForm.all_episodes_video_sources.length === 0 ? (
+                  <p className="text-[11px] text-neutral-500">
+                    Add alternate servers or mirrors so viewers can switch playback sources.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {allEpisodesForm.all_episodes_video_sources.map((src, index) => (
+                      <div key={index} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          value={src.label}
+                          onChange={(e) => handleUpdateAllSource(index, { label: e.target.value })}
+                          placeholder="Label"
+                          className="col-span-3 bg-neutral-900 border border-neutral-800 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500"
+                        />
+                        <select
+                          value={src.type}
+                          onChange={(e) =>
+                            handleUpdateAllSource(index, {
+                              type: e.target.value as VideoSource['type'],
+                            })
+                          }
+                          className="col-span-3 bg-neutral-900 border border-neutral-800 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500 cursor-pointer"
+                        >
+                          <option value="embed">Embed</option>
+                          <option value="youtube">YouTube</option>
+                          <option value="hls">HLS</option>
+                          <option value="direct">Direct</option>
+                        </select>
+                        <input
+                          type="url"
+                          value={src.url}
+                          onChange={(e) => handleUpdateAllSource(index, { url: e.target.value })}
+                          placeholder="https://..."
+                          className="col-span-5 bg-neutral-900 border border-neutral-800 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAllSource(index)}
+                          className="col-span-1 flex justify-center text-neutral-400 hover:text-rose-400 cursor-pointer"
+                          title="Remove mirror"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    External Watch URL (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={allEpisodesForm.all_episodes_external_url}
+                    onChange={(e) =>
+                      setAllEpisodesForm({
+                        ...allEpisodesForm,
+                        all_episodes_external_url: e.target.value,
+                      })
+                    }
+                    placeholder="https://..."
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Download URL (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={allEpisodesForm.download_link}
+                    onChange={(e) =>
+                      setAllEpisodesForm({ ...allEpisodesForm, download_link: e.target.value })
+                    }
+                    placeholder="https://..."
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => setShowAllEpisodesModal(false)}
+                  className="px-4 py-2 text-xs text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save All Episodes'}
                 </button>
               </div>
             </form>

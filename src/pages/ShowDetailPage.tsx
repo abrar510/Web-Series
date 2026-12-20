@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TvShow, Episode, VideoSource } from '../types';
+import { TvShow, Season, Episode, VideoSource } from '../types';
 import { publicApi } from '../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../components/TrailerModal';
 import { ShowCard } from '../components/ShowCard';
@@ -154,9 +154,30 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     );
   }
 
+  const getAllEpisodesSources = (season?: Season): VideoSource[] => {
+    if (!season) return [];
+    const list: VideoSource[] = [];
+    if (season.all_episodes_watch_url && isSafeHttpUrl(season.all_episodes_watch_url)) {
+      list.push({
+        label: 'Primary Source',
+        type: season.all_episodes_source_type || 'embed',
+        url: season.all_episodes_watch_url,
+      });
+    }
+    if (Array.isArray(season.all_episodes_video_sources)) {
+      for (const s of season.all_episodes_video_sources) {
+        if (s?.url && isSafeHttpUrl(s.url) && s.url !== season.all_episodes_watch_url) {
+          list.push(s);
+        }
+      }
+    }
+    return list;
+  };
+
   const activeSeason = show.seasons?.find((s) => s.season_number === selectedSeasonNumber);
   const activeEpisodes = activeSeason?.episodes || [];
-  const allEpisodesWatchUrl = activeSeason?.all_episodes_watch_url;
+  const allEpisodesSources = getAllEpisodesSources(activeSeason);
+  const allEpisodesWatchUrl = allEpisodesSources[0]?.url;
   const allEpisodesExternalUrl = activeSeason?.all_episodes_external_url;
   const allEpisodesDownloadUrl = activeSeason?.download_link;
   const rawAllEpisodesCount = (activeSeason?.all_episodes_count || '').trim();
@@ -168,7 +189,13 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   const allEpisodesResolutionLabel = (activeSeason?.all_episodes_resolution || '').trim();
   const allEpisodesLanguageLabel =
     (activeSeason?.all_episodes_language || '').trim() || show.language || '';
-  const hasAllEpisodesWatch = isSafeHttpUrl(allEpisodesWatchUrl);
+  const allEpisodesDescription = (activeSeason?.all_episodes_description || '').trim();
+  const hasAllEpisodesWatch = allEpisodesSources.length > 0;
+  const canEmbedAllEpisodes =
+    hasAllEpisodesWatch &&
+    (allEpisodesSources.length > 1 ||
+      (activeSeason?.all_episodes_source_type && activeSeason.all_episodes_source_type !== 'embed') ||
+      isEmbeddableStreamUrl(allEpisodesSources[0].url));
   const hasAllEpisodesExternal = isSafeHttpUrl(allEpisodesExternalUrl);
   const hasAllEpisodesDownload = isSafeHttpUrl(allEpisodesDownloadUrl);
   const hasAnyAllEpisodesLink =
@@ -177,22 +204,14 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     hasAllEpisodesDownload ||
     Boolean(rawAllEpisodesCount) ||
     Boolean(allEpisodesResolutionLabel) ||
-    Boolean((activeSeason?.all_episodes_language || '').trim());
+    Boolean((activeSeason?.all_episodes_language || '').trim()) ||
+    Boolean(allEpisodesDescription);
 
   const openAllEpisodesPlayer = () => {
-    if (!show || !allEpisodesWatchUrl || !isSafeHttpUrl(allEpisodesWatchUrl)) return;
-    const lower = allEpisodesWatchUrl.toLowerCase();
-    const type: VideoSource['type'] =
-      lower.includes('youtube.com') || lower.includes('youtu.be')
-        ? 'youtube'
-        : lower.endsWith('.mp4') || lower.endsWith('.webm') || lower.endsWith('.ogg')
-        ? 'direct'
-        : lower.endsWith('.m3u8')
-        ? 'hls'
-        : 'embed';
+    if (!show || allEpisodesSources.length === 0) return;
     setActiveEpisodeModal({
       title: `${show.title} - Season ${activeSeason?.season_number || selectedSeasonNumber}: All Episodes`,
-      sources: [{ label: 'All Episodes', type, url: allEpisodesWatchUrl }],
+      sources: allEpisodesSources,
       activeIndex: 0,
     });
   };
@@ -418,7 +437,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                   ALL
                 </div>
 
-                {hasAllEpisodesWatch && !isEmbeddableStreamUrl(allEpisodesWatchUrl) ? (
+                {hasAllEpisodesWatch && !canEmbedAllEpisodes ? (
                   <a
                     href={allEpisodesWatchUrl}
                     target="_blank"
@@ -490,20 +509,22 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                     )}
                   </div>
                   <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                    {activeSeason.overview || `Complete Season ${activeSeason.season_number} episode collection.`}
+                    {allEpisodesDescription ||
+                      activeSeason.overview ||
+                      `Complete Season ${activeSeason.season_number} episode collection.`}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   {hasAllEpisodesWatch ? (
-                    isEmbeddableStreamUrl(allEpisodesWatchUrl) ? (
+                    canEmbedAllEpisodes ? (
                       <button
                         type="button"
                         onClick={openAllEpisodesPlayer}
                         className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Watch</span>
+                        <span>Watch{allEpisodesSources.length > 1 ? ` (${allEpisodesSources.length})` : ''}</span>
                       </button>
                     ) : (
                       <a
