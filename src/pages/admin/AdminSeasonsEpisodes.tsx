@@ -36,6 +36,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
   const [seasonForm, setSeasonForm] = useState({
     season_number: 1,
     title: '',
+    episode_count_label: '',
     overview: '',
     release_date: '',
     is_published: true,
@@ -174,6 +175,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     setSeasonForm({
       season_number: nextNum,
       title: `Season ${nextNum}`,
+      episode_count_label: '',
       overview: '',
       release_date: '',
       is_published: true,
@@ -187,6 +189,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     setSeasonForm({
       season_number: s.season_number,
       title: s.title,
+      episode_count_label: s.episode_count_label || '',
       overview: s.overview || '',
       release_date: s.release_date || '',
       is_published: Boolean(s.is_published),
@@ -604,9 +607,28 @@ export const AdminSeasonsEpisodes: React.FC = () => {
 
         {currentShow && (
           <div className="flex items-center gap-4 text-xs text-neutral-400 font-mono">
-            <span>{seasons.length} Seasons</span>
+            <span>{seasons.length} {seasons.length === 1 ? 'Season' : 'Seasons'}</span>
             <span>·</span>
-            <span>{currentShow.episodes_count} Total Episodes</span>
+            <span>
+              {(() => {
+                const hasCustom = seasons.some((s) => Boolean((s.episode_count_label || '').trim()));
+                if (!hasCustom) {
+                  return `${currentShow.episodes_count} Total Episodes`;
+                }
+                if (
+                  seasons.length === 1 &&
+                  !/^\d+/.test((seasons[0].episode_count_label || '').trim())
+                ) {
+                  return (seasons[0].episode_count_label || '').trim();
+                }
+                const total = seasons.reduce((sum, s) => {
+                  const raw = (s.episode_count_label || '').trim();
+                  const m = raw.match(/^\d+/);
+                  return sum + (m ? parseInt(m[0], 10) : s.episode_count || 0);
+                }, 0);
+                return `${total} Total Episodes`;
+              })()}
+            </span>
           </div>
         )}
       </div>
@@ -657,7 +679,15 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                         )}
                       </div>
                       <div className="text-[11px] text-neutral-400 font-mono mt-0.5">
-                        {s.episode_count} episodes
+                        {(() => {
+                          const raw = (s.episode_count_label || '').trim();
+                          if (raw) {
+                            return /^\d+$/.test(raw)
+                              ? `${raw} ${raw === '1' ? 'episode' : 'episodes'}`
+                              : raw;
+                          }
+                          return `${s.episode_count} ${s.episode_count === 1 ? 'episode' : 'episodes'}`;
+                        })()}
                         {s.release_date ? ` · ${s.release_date}` : ''}
                       </div>
                     </div>
@@ -902,6 +932,25 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   placeholder="e.g. Season 1"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  Episode Count Label (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={seasonForm.episode_count_label}
+                  onChange={(e) =>
+                    setSeasonForm({ ...seasonForm, episode_count_label: e.target.value })
+                  }
+                  placeholder="e.g. 10 episodes, 5 Episodes, Ongoing"
+                  maxLength={80}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  Overrides the displayed count below the season name. Leave blank to auto-count.
+                </p>
               </div>
 
               <div>

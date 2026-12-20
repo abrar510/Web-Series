@@ -1462,6 +1462,7 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
       all_episodes_external_url,
       download_link,
       release_date,
+      episode_count_label,
       is_published,
     } = req.body || {};
 
@@ -1506,8 +1507,8 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
         all_episodes_count, all_episodes_resolution, all_episodes_language,
         all_episodes_description, all_episodes_source_type, all_episodes_watch_url, all_episodes_video_sources,
         all_episodes_external_url, download_link, release_date,
-        episode_count, display_order, is_published, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        episode_count, episode_count_label, display_order, is_published, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         tv_show_id,
@@ -1526,6 +1527,7 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
         String(download_link || '').trim(),
         String(release_date || '').trim(),
         0,
+        String(episode_count_label ?? '').trim().slice(0, 80),
         sNum,
         is_published ? 1 : 0,
         now,
@@ -1621,6 +1623,10 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         : JSON.stringify(parseVideoSources(existing.all_episodes_video_sources));
     const nextReleaseDate =
       body.release_date !== undefined ? String(body.release_date || '').trim() : String(existing.release_date || '');
+    const nextEpisodeCountLabel =
+      body.episode_count_label !== undefined
+        ? String(body.episode_count_label ?? '').trim().slice(0, 80)
+        : String(existing.episode_count_label || '');
     const nextOrder =
       body.display_order !== undefined ? parseInt(body.display_order, 10) || sNum : existing.display_order || sNum;
     const nextPublished = body.is_published !== undefined ? (body.is_published ? 1 : 0) : existing.is_published;
@@ -1633,7 +1639,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         all_episodes_count = ?, all_episodes_resolution = ?, all_episodes_language = ?,
         all_episodes_description = ?, all_episodes_source_type = ?, all_episodes_watch_url = ?, all_episodes_video_sources = ?,
         all_episodes_external_url = ?, download_link = ?, release_date = ?,
-        display_order = ?, is_published = ?, updated_at = ?
+        episode_count_label = ?, display_order = ?, is_published = ?, updated_at = ?
       WHERE id = ?`,
       [
         sNum,
@@ -1650,6 +1656,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         String(nextExtUrl || '').trim(),
         String(nextDownloadUrl || '').trim(),
         nextReleaseDate,
+        nextEpisodeCountLabel,
         nextOrder,
         nextPublished,
         now,

@@ -194,14 +194,14 @@ function AppContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100 selection:bg-rose-600 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100 overflow-x-clip selection:bg-rose-600 selection:text-white">
       <Navbar
         currentPath={currentPath}
         onNavigate={navigate}
         siteName={siteSettings?.site_name || 'SPECTRA'}
       />
       
-      <main className="flex-1">
+      <main className="flex-1 min-w-0">
         {pageContent}
       </main>
 

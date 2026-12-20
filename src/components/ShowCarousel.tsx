@@ -34,26 +34,26 @@ export const ShowCarousel: React.FC<ShowCarouselProps> = ({
   return (
     <section className="relative py-4 group/carousel">
       {/* Header with Title and Desktop Arrows */}
-      <div className="flex items-end justify-between mb-4 px-4 sm:px-6 lg:px-8">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+      <div className="flex items-end justify-between gap-3 mb-4 px-4 sm:px-6 lg:px-8">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-white">
             {title}
           </h2>
           {subtitle && (
-            <p className="text-xs sm:text-sm text-neutral-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-neutral-400 mt-0.5 line-clamp-2 sm:line-clamp-none">
               {subtitle}
             </p>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {onViewAll && (
             <button
               onClick={onViewAll}
-              className="text-xs font-semibold text-rose-500 hover:text-rose-400 flex items-center gap-1 transition-colors cursor-pointer mr-2"
+              className="text-xs font-semibold text-rose-500 hover:text-rose-400 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 sm:mr-2"
             >
               <span>Explore All</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           )}
 
@@ -85,7 +85,7 @@ export const ShowCarousel: React.FC<ShowCarouselProps> = ({
         {shows.map((show) => (
           <div
             key={show.id}
-            className="w-36 sm:w-44 md:w-52 shrink-0"
+            className="w-40 sm:w-44 md:w-52 shrink-0"
           >
             <ShowCard show={show} onSelect={onSelectShow} />
           </div>

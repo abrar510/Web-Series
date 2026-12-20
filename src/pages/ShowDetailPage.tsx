@@ -48,20 +48,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const isEmbeddableStreamUrl = (url?: string): boolean => {
-    if (!url || !isSafeHttpUrl(url)) return false;
-    const lower = url.toLowerCase();
-    return (
-      lower.includes('youtube.com') ||
-      lower.includes('youtu.be') ||
-      lower.endsWith('.mp4') ||
-      lower.endsWith('.webm') ||
-      lower.endsWith('.m3u8') ||
-      lower.endsWith('.ogg') ||
-      lower.includes('/embed')
-    );
-  };
-
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
@@ -177,7 +163,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   const activeSeason = show.seasons?.find((s) => s.season_number === selectedSeasonNumber);
   const activeEpisodes = activeSeason?.episodes || [];
   const allEpisodesSources = getAllEpisodesSources(activeSeason);
-  const allEpisodesWatchUrl = allEpisodesSources[0]?.url;
   const allEpisodesExternalUrl = activeSeason?.all_episodes_external_url;
   const allEpisodesDownloadUrl = activeSeason?.download_link;
   const rawAllEpisodesCount = (activeSeason?.all_episodes_count || '').trim();
@@ -191,11 +176,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     (activeSeason?.all_episodes_language || '').trim() || show.language || '';
   const allEpisodesDescription = (activeSeason?.all_episodes_description || '').trim();
   const hasAllEpisodesWatch = allEpisodesSources.length > 0;
-  const canEmbedAllEpisodes =
-    hasAllEpisodesWatch &&
-    (allEpisodesSources.length > 1 ||
-      (activeSeason?.all_episodes_source_type && activeSeason.all_episodes_source_type !== 'embed') ||
-      isEmbeddableStreamUrl(allEpisodesSources[0].url));
   const hasAllEpisodesExternal = isSafeHttpUrl(allEpisodesExternalUrl);
   const hasAllEpisodesDownload = isSafeHttpUrl(allEpisodesDownloadUrl);
   const hasAnyAllEpisodesLink =
@@ -216,6 +196,29 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     });
   };
 
+  const seasonsList = show.seasons || [];
+  const parsedSeasonTotal = seasonsList.reduce((sum, s) => {
+    const raw = (s.episode_count_label || '').trim();
+    if (raw) {
+      const m = raw.match(/^\d+/);
+      if (m) return sum + parseInt(m[0], 10);
+    }
+    return sum + (s.episode_count || (s.episodes?.length ?? 0));
+  }, 0);
+  const singleNonNumericLabel =
+    seasonsList.length === 1 &&
+    Boolean((seasonsList[0].episode_count_label || '').trim()) &&
+    !/^\d+/.test((seasonsList[0].episode_count_label || '').trim())
+      ? (seasonsList[0].episode_count_label || '').trim()
+      : null;
+  const hasAnyCustomSeasonCount = seasonsList.some((s) =>
+    Boolean((s.episode_count_label || '').trim())
+  );
+  const displayEpisodeCount = hasAnyCustomSeasonCount ? parsedSeasonTotal : show.episodes_count;
+  const displayEpisodesLabel = singleNonNumericLabel
+    ? singleNonNumericLabel
+    : `${displayEpisodeCount} ${displayEpisodeCount === 1 ? 'Episode' : 'Episodes'}`;
+
   const jsonLdData = {
     '@context': 'https://schema.org',
     '@type': 'TVSeries',
@@ -224,7 +227,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     genre: show.genres?.map((g) => g.name),
     contentRating: show.content_rating,
     numberOfSeasons: show.seasons_count,
-    numberOfEpisodes: show.episodes_count,
+    numberOfEpisodes: displayEpisodeCount,
     startDate: show.release_year.toString(),
     endDate: show.end_year ? show.end_year.toString() : undefined,
     director: show.director ? { '@type': 'Person', name: show.director } : undefined,
@@ -338,7 +341,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                 <span aria-hidden="true" className="text-neutral-600">·</span>
                 <span>{show.seasons_count} {show.seasons_count === 1 ? 'Season' : 'Seasons'}</span>
                 <span aria-hidden="true" className="text-neutral-600">·</span>
-                <span>{show.episodes_count} Episodes</span>
+                <span>{displayEpisodesLabel}</span>
                 <span aria-hidden="true" className="text-neutral-600">·</span>
                 <span className={show.status === 'Completed' ? 'text-neutral-400' : 'text-rose-400 font-medium'}>
                   {show.status}
@@ -437,57 +440,31 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                   ALL
                 </div>
 
-                {hasAllEpisodesWatch && !canEmbedAllEpisodes ? (
-                  <a
-                    href={allEpisodesWatchUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 cursor-pointer block"
-                  >
-                    <SmartImage
-                      src={activeSeason.poster_url || show.backdrop_url}
-                      fallbackSrc={show.poster_url}
-                      alt="All Episodes"
-                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                      fallback={
-                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
-                          <Film className="w-6 h-6" />
-                        </div>
-                      }
-                    />
+                <div
+                  onClick={() => hasAllEpisodesWatch && openAllEpisodesPlayer()}
+                  className={`relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 ${
+                    hasAllEpisodesWatch ? 'cursor-pointer' : ''
+                  }`}
+                >
+                  <SmartImage
+                    src={activeSeason.poster_url || show.backdrop_url}
+                    fallbackSrc={show.poster_url}
+                    alt="All Episodes"
+                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                        <Film className="w-6 h-6" />
+                      </div>
+                    }
+                  />
+                  {hasAllEpisodesWatch && (
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                       <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
                         <Play className="w-4 h-4 ml-0.5 fill-current" />
                       </div>
                     </div>
-                  </a>
-                ) : (
-                  <div
-                    onClick={() => hasAllEpisodesWatch && openAllEpisodesPlayer()}
-                    className={`relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 ${
-                      hasAllEpisodesWatch ? 'cursor-pointer' : ''
-                    }`}
-                  >
-                    <SmartImage
-                      src={activeSeason.poster_url || show.backdrop_url}
-                      fallbackSrc={show.poster_url}
-                      alt="All Episodes"
-                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                      fallback={
-                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
-                          <Film className="w-6 h-6" />
-                        </div>
-                      }
-                    />
-                    {hasAllEpisodesWatch && (
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
-                          <Play className="w-4 h-4 ml-0.5 fill-current" />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
 
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -517,26 +494,14 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   {hasAllEpisodesWatch ? (
-                    canEmbedAllEpisodes ? (
-                      <button
-                        type="button"
-                        onClick={openAllEpisodesPlayer}
-                        className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Watch{allEpisodesSources.length > 1 ? ` (${allEpisodesSources.length})` : ''}</span>
-                      </button>
-                    ) : (
-                      <a
-                        href={allEpisodesWatchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Watch</span>
-                      </a>
-                    )
+                    <button
+                      type="button"
+                      onClick={openAllEpisodesPlayer}
+                      className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Watch{allEpisodesSources.length > 1 ? ` (${allEpisodesSources.length})` : ''}</span>
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -756,9 +721,25 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                       {src.label}
                     </button>
                   ))}
+                {(() => {
+                  const activeSrc = activeEpisodeModal.sources[activeEpisodeModal.activeIndex];
+                  if (!activeSrc || !isSafeHttpUrl(activeSrc.url)) return null;
+                  return (
+                    <a
+                      href={activeSrc.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1 text-neutral-400 hover:text-white transition-colors"
+                      title="Open in new tab"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  );
+                })()}
                 <button
                   onClick={() => setActiveEpisodeModal(null)}
-                  className="text-neutral-400 hover:text-white cursor-pointer pl-2"
+                  className="text-neutral-400 hover:text-white cursor-pointer pl-1"
+                  aria-label="Close video player"
                 >
                   ✕
                 </button>
@@ -767,8 +748,11 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
             <div className="relative aspect-video w-full bg-black">
               {(() => {
                 const current = activeEpisodeModal.sources[activeEpisodeModal.activeIndex];
-                if (!current) return null;
-                if (current.type === 'direct' || current.url.endsWith('.mp4')) {
+                if (!current || !isSafeHttpUrl(current.url)) return null;
+                if (
+                  current.type === 'direct' ||
+                  /\.(mp4|webm|ogg)(\?|#|$)/i.test(current.url)
+                ) {
                   return (
                     <video
                       src={current.url}
@@ -779,14 +763,18 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                   );
                 }
                 const embedSrc =
-                  current.url.includes('youtube.com') || current.url.includes('youtu.be')
+                  current.type === 'youtube' ||
+                  current.url.includes('youtube.com') ||
+                  current.url.includes('youtu.be')
                     ? formatYoutubeEmbed(current.url)
                     : current.url;
                 return (
                   <iframe
                     src={embedSrc}
                     title={activeEpisodeModal.title}
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                     allowFullScreen
+                    referrerPolicy="no-referrer-when-downgrade"
                     className="w-full h-full border-0"
                   />
                 );

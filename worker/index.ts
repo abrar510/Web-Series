@@ -666,6 +666,7 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           download_link TEXT,
           release_date TEXT,
           episode_count INTEGER DEFAULT 0,
+          episode_count_label TEXT,
           display_order INTEGER DEFAULT 1,
           is_published INTEGER DEFAULT 1,
           created_at TEXT NOT NULL,
@@ -785,6 +786,9 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     }
     if (!seasonCols.has('download_link')) {
       alterStatements.push('ALTER TABLE seasons ADD COLUMN download_link TEXT');
+    }
+    if (!seasonCols.has('episode_count_label')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN episode_count_label TEXT');
     }
     for (const alterSql of alterStatements) {
       try {
@@ -1516,8 +1520,8 @@ export default {
                 all_episodes_count, all_episodes_resolution, all_episodes_language,
                 all_episodes_description, all_episodes_source_type, all_episodes_watch_url, all_episodes_video_sources,
                 all_episodes_external_url, download_link, release_date,
-                episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                episode_count, episode_count_label, display_order, is_published, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 season_number = excluded.season_number, title = excluded.title, overview = excluded.overview,
                 poster_url = excluded.poster_url, all_episodes_count = excluded.all_episodes_count,
@@ -1527,7 +1531,8 @@ export default {
                 all_episodes_watch_url = excluded.all_episodes_watch_url,
                 all_episodes_video_sources = excluded.all_episodes_video_sources,
                 all_episodes_external_url = excluded.all_episodes_external_url, download_link = excluded.download_link,
-                release_date = excluded.release_date, display_order = excluded.display_order,
+                release_date = excluded.release_date, episode_count_label = excluded.episode_count_label,
+                display_order = excluded.display_order,
                 is_published = excluded.is_published, updated_at = excluded.updated_at`
             )
             .bind(
@@ -1548,6 +1553,7 @@ export default {
               String(sea.download_link || '').trim(),
               String(sea.release_date || '').trim(),
               parseInt(sea.episode_count, 10) || 0,
+              String(sea.episode_count_label ?? '').trim().slice(0, 80),
               parseInt(sea.display_order, 10) || sNum,
               sea.is_published ? 1 : 0,
               String(sea.created_at || now),
@@ -2148,6 +2154,7 @@ export default {
             all_episodes_external_url,
             download_link,
             release_date,
+            episode_count_label,
             is_published,
           } = body || {};
           if (!tv_show_id || !season_number) {
@@ -2184,8 +2191,8 @@ export default {
                 all_episodes_count, all_episodes_resolution, all_episodes_language,
                 all_episodes_description, all_episodes_source_type, all_episodes_watch_url, all_episodes_video_sources,
                 all_episodes_external_url, download_link, release_date,
-                episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                episode_count, episode_count_label, display_order, is_published, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -2205,6 +2212,7 @@ export default {
               String(download_link || '').trim(),
               String(release_date || '').trim(),
               0,
+              String(episode_count_label ?? '').trim().slice(0, 80),
               sNum,
               is_published ? 1 : 0,
               now,
@@ -2284,6 +2292,10 @@ export default {
                 : JSON.stringify(parseVideoSources(existing.all_episodes_video_sources));
             const nextReleaseDate =
               body?.release_date !== undefined ? String(body.release_date || '').trim() : String(existing.release_date || '');
+            const nextEpisodeCountLabel =
+              body?.episode_count_label !== undefined
+                ? String(body.episode_count_label ?? '').trim().slice(0, 80)
+                : String(existing.episode_count_label || '');
             const nextOrder =
               body?.display_order !== undefined ? parseInt(body.display_order, 10) || sNum : existing.display_order || sNum;
             const nextPublished = body?.is_published !== undefined ? (body.is_published ? 1 : 0) : existing.is_published;
@@ -2296,7 +2308,7 @@ export default {
                   all_episodes_count = ?, all_episodes_resolution = ?, all_episodes_language = ?,
                   all_episodes_description = ?, all_episodes_source_type = ?, all_episodes_watch_url = ?, all_episodes_video_sources = ?,
                   all_episodes_external_url = ?, download_link = ?, release_date = ?,
-                  display_order = ?, is_published = ?, updated_at = ?
+                  episode_count_label = ?, display_order = ?, is_published = ?, updated_at = ?
                 WHERE id = ?`
               )
               .bind(
@@ -2314,6 +2326,7 @@ export default {
                 String(nextExtUrl || '').trim(),
                 String(nextDownloadUrl || '').trim(),
                 nextReleaseDate,
+                nextEpisodeCountLabel,
                 nextOrder,
                 nextPublished,
                 now,

@@ -56,20 +56,26 @@ export const ShowCard: React.FC<ShowCardProps> = ({ show, onSelect, className = 
       </div>
 
       {/* Title & Metadata cleanly below the poster (per requirement) */}
-      <div className="mt-2.5 flex flex-col">
-        <h3 className="text-sm font-semibold text-neutral-100 group-hover:text-rose-400 transition-colors line-clamp-1">
+      <div className="mt-2.5 flex flex-col min-w-0">
+        <h3 className="text-sm font-semibold text-neutral-100 group-hover:text-rose-400 transition-colors truncate">
           {show.title}
         </h3>
 
-        {/* Clean unboxed metadata with typographic separators */}
-        <div className="flex items-center gap-1.5 text-xs text-neutral-400 mt-1 font-normal">
-          <span>{show.release_year}</span>
-          <span aria-hidden="true" className="text-neutral-600">·</span>
-          <span>{show.seasons_count} {show.seasons_count === 1 ? 'Season' : 'Seasons'}</span>
+        {/* Clean unboxed single-line metadata with typographic separators */}
+        <div className="flex flex-nowrap items-center gap-[3px] sm:gap-1.5 text-[9.5px] sm:text-[11px] 2xl:text-xs tracking-[-0.015em] sm:tracking-normal text-neutral-400 mt-1 font-normal leading-tight min-w-0 overflow-hidden">
+          <span className="whitespace-nowrap shrink-0">{show.release_year}</span>
+          <span aria-hidden="true" className="text-neutral-600 shrink-0">·</span>
+          <span className="whitespace-nowrap shrink-0">
+            {show.seasons_count} {show.seasons_count === 1 ? 'Season' : 'Seasons'}
+          </span>
           {show.status && (
             <>
-              <span aria-hidden="true" className="text-neutral-600">·</span>
-              <span className={show.status === 'Completed' ? 'text-neutral-400' : 'text-rose-400'}>
+              <span aria-hidden="true" className="text-neutral-600 shrink-0">·</span>
+              <span
+                className={`whitespace-nowrap truncate min-w-0 ${
+                  show.status === 'Completed' ? 'text-neutral-400' : 'text-rose-400'
+                }`}
+              >
                 {show.status}
               </span>
             </>

@@ -71,6 +71,7 @@ export interface Season {
   download_link?: string;
   release_date?: string;
   episode_count: number;
+  episode_count_label?: string;
   display_order: number;
   is_published: number;
   created_at: string;

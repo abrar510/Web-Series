@@ -110,6 +110,9 @@ function applyAdditiveMigrations(db: SqlJsDatabase): void {
   if (!seasonCols.has('download_link')) {
     db.run('ALTER TABLE seasons ADD COLUMN download_link TEXT;');
   }
+  if (!seasonCols.has('episode_count_label')) {
+    db.run('ALTER TABLE seasons ADD COLUMN episode_count_label TEXT;');
+  }
 
   db.run(`
     CREATE TABLE IF NOT EXISTS media_assets (
