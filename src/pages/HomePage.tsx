@@ -6,6 +6,7 @@ import { ShowCarousel } from '../components/ShowCarousel';
 import { TrailerModal } from '../components/TrailerModal';
 import { EmptyState } from '../components/EmptyState';
 import { SmartImage } from '../components/SmartImage';
+import { OttPlatformsBar } from '../components/OttPlatformsBar';
 import { AlertCircle, Film, Play, Clock } from 'lucide-react';
 
 interface HomePageProps {
@@ -107,6 +108,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           onPlayTrailer={(id) => setActiveTrailerId(id)}
         />
       )}
+
+      {/* OTT Platforms Row */}
+      <OttPlatformsBar
+        onSelectPlatform={(platformName) =>
+          onNavigate(`/shows?search=${encodeURIComponent(platformName)}`)
+        }
+      />
 
       {/* Quick Genre Filter Bar */}
       {genres.length > 0 && (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TvShow, Genre } from '../types';
 import { publicApi } from '../services/api';
 import { ShowCard } from '../components/ShowCard';
@@ -6,6 +6,7 @@ import { Search, ChevronLeft, ChevronRight, X, AlertCircle } from 'lucide-react'
 
 interface CatalogPageProps {
   onNavigate: (path: string) => void;
+  initialSearch?: string;
   initialGenre?: string;
   initialSort?: string;
   initialTrending?: boolean;
@@ -13,6 +14,7 @@ interface CatalogPageProps {
 
 export const CatalogPage: React.FC<CatalogPageProps> = ({
   onNavigate,
+  initialSearch = '',
   initialGenre = '',
   initialSort = 'newest',
   initialTrending = false,
@@ -22,17 +24,25 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedSort, setSelectedSort] = useState(initialSort);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const prevInitialSearchRef = useRef(initialSearch);
 
   useEffect(() => {
     publicApi.getGenres().then(setGenres).catch(console.error);
   }, []);
+
+  useEffect(() => {
+    if (prevInitialSearchRef.current !== initialSearch) {
+      setSearch(initialSearch);
+      setPage(1);
+    }
+  }, [initialSearch]);
 
   useEffect(() => {
     setSelectedGenre(initialGenre);
@@ -42,14 +52,15 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     setSelectedSort(initialSort);
   }, [initialSort]);
 
-  const fetchShows = async () => {
+  const fetchShows = async (searchOverride?: string) => {
     setLoading(true);
     setError(null);
+    const activeSearch = searchOverride !== undefined ? searchOverride : search;
     try {
       const res = await publicApi.getShows({
         page,
         limit: 18,
-        search: search.trim() || undefined,
+        search: activeSearch.trim() || undefined,
         genre: selectedGenre || undefined,
         status: selectedStatus || undefined,
         sort: selectedSort,
@@ -69,8 +80,14 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   };
 
   useEffect(() => {
+    const initialSearchChanged = prevInitialSearchRef.current !== initialSearch;
+    if (initialSearchChanged) {
+      prevInitialSearchRef.current = initialSearch;
+      fetchShows(initialSearch);
+      return;
+    }
     fetchShows();
-  }, [page, selectedGenre, selectedStatus, selectedSort, initialTrending]);
+  }, [page, selectedGenre, selectedStatus, selectedSort, initialTrending, initialSearch]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

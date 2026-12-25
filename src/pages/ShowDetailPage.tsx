@@ -664,11 +664,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                 );
               })}
             </>
-          ) : (
-            <div className="p-8 text-center rounded-xl bg-neutral-900/30 border border-neutral-800 text-neutral-400 text-xs">
-              No episodes have been published for this season yet.
-            </div>
-          )}
+          ) : null}
           </div>
         </section>
 

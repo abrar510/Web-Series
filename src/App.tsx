@@ -152,6 +152,7 @@ function AppContent() {
     pageContent = (
       <CatalogPage
         onNavigate={navigate}
+        initialSearch={searchParams.get('search') || ''}
         initialGenre={searchParams.get('genre') || ''}
         initialSort={searchParams.get('sort') || 'newest'}
         initialTrending={searchParams.get('trending') === 'true'}
