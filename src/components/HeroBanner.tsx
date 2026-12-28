@@ -64,162 +64,215 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const currentShow = shows[activeIndex] || shows[0];
 
   return (
-    <div
-      className="relative w-full h-[520px] sm:h-[600px] lg:h-[680px] overflow-hidden bg-neutral-950 group/hero"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
+    <section
+      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5"
+      aria-label="Featured series thumbnail slider"
     >
-      {/* Crossfading Background Backdrop Slides */}
-      {shows.map((slide, idx) => {
-        const isActive = idx === activeIndex;
-        return (
-          <div
-            key={slide.id}
-            aria-hidden={!isActive}
-            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
-              isActive ? 'opacity-100 z-0' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            <SmartImage
-              src={slide.backdrop_url}
-              fallbackSrc={slide.poster_url}
-              alt={slide.title}
-              eager={idx === 0}
-              className={`w-full h-full object-cover object-center transition-transform duration-[6000ms] ease-out ${
-                isActive ? 'scale-105' : 'scale-100'
+      {/* Main 16:9 Responsive Thumbnail Slider */}
+      <div
+        className="relative aspect-video w-full rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-950 border border-neutral-800/80 shadow-2xl group/hero"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {/* Crossfading 16:9 Slides */}
+        {shows.map((slide, idx) => {
+          const isActive = idx === activeIndex;
+          return (
+            <div
+              key={slide.id}
+              aria-hidden={!isActive}
+              onClick={() => onSelect(slide.slug)}
+              className={`absolute inset-0 transition-opacity duration-700 ease-in-out cursor-pointer ${
+                isActive ? 'opacity-100 z-0' : 'opacity-0 pointer-events-none'
               }`}
-              fallback={
-                <div className="w-full h-full bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900" />
-              }
-            />
-          </div>
-        );
-      })}
-
-      {/* Cinematic Gradient Scrims */}
-      <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/60 to-transparent z-[1]" />
-      <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/80 to-transparent w-full md:w-3/4 z-[1]" />
-
-      {/* Content Container */}
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex flex-col justify-end pb-16 sm:pb-20 z-10">
-        <div key={currentShow.id} className="max-w-2xl space-y-4">
-          {/* Metadata Bar */}
-          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium text-neutral-300">
-            {currentShow.imdb_rating > 0 && (
-              <>
-                <span className="flex items-center gap-1 font-mono font-semibold text-amber-400">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  <span>{currentShow.imdb_rating.toFixed(1)} IMDb</span>
-                </span>
-                <span aria-hidden="true" className="text-neutral-500">·</span>
-              </>
-            )}
-            <span>{currentShow.release_year}</span>
-            <span aria-hidden="true" className="text-neutral-500">·</span>
-            <span>
-              {currentShow.seasons_count}{' '}
-              {currentShow.seasons_count === 1 ? 'Season' : 'Seasons'}
-            </span>
-            {currentShow.status && (
-              <>
-                <span aria-hidden="true" className="text-neutral-500">·</span>
-                <span className="text-rose-400">{currentShow.status}</span>
-              </>
-            )}
-          </div>
-
-          {/* Title */}
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white uppercase drop-shadow-md text-balance">
-            {currentShow.title}
-          </h1>
-
-          {/* Overview text */}
-          <p className="text-sm sm:text-base text-neutral-300 line-clamp-3 leading-relaxed drop-shadow">
-            {currentShow.overview}
-          </p>
-
-          {/* Genres as clean editorial text */}
-          {currentShow.genres && currentShow.genres.length > 0 && (
-            <div className="flex items-center gap-2 text-xs text-neutral-400">
-              <span className="text-neutral-500">Genres:</span>
-              <span>{currentShow.genres.map((g) => g.name).join(' · ')}</span>
+            >
+              <SmartImage
+                src={slide.backdrop_url}
+                fallbackSrc={slide.poster_url}
+                alt={slide.title}
+                eager={idx === 0}
+                className={`w-full h-full object-cover object-center transition-transform duration-[6000ms] ease-out ${
+                  isActive ? 'scale-[1.03]' : 'scale-100'
+                }`}
+                fallback={
+                  <div className="w-full h-full bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900" />
+                }
+              />
             </div>
-          )}
+          );
+        })}
 
-          {/* Call to Actions */}
-          <div className="flex flex-wrap items-center gap-3 pt-3">
-            {currentShow.youtube_trailer_id && onPlayTrailer && (
+        {/* Responsive Gradient Scrims */}
+        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/95 via-neutral-950/40 to-transparent pointer-events-none z-[1]" />
+        <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-neutral-950/90 via-neutral-950/45 to-transparent w-3/4 pointer-events-none z-[1]" />
+
+        {/* Slide Content Overlay */}
+        <div className="relative h-full flex flex-col justify-end p-3.5 sm:p-6 md:p-8 lg:p-10 z-10 pointer-events-none">
+          <div key={currentShow.id} className="max-w-xl lg:max-w-2xl space-y-1.5 sm:space-y-3 pointer-events-auto">
+            {/* Metadata Bar */}
+            <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs md:text-sm font-medium text-neutral-300 overflow-hidden">
+              {currentShow.imdb_rating > 0 && (
+                <>
+                  <span className="flex items-center gap-1 font-mono font-semibold text-amber-400 shrink-0 whitespace-nowrap">
+                    <Star className="w-3 h-3 sm:w-4 sm:h-4 fill-amber-400 text-amber-400" />
+                    <span>{currentShow.imdb_rating.toFixed(1)}</span>
+                    <span className="hidden sm:inline">IMDb</span>
+                  </span>
+                  <span aria-hidden="true" className="text-neutral-500 shrink-0">·</span>
+                </>
+              )}
+              <span className="shrink-0 whitespace-nowrap">{currentShow.release_year}</span>
+              <span aria-hidden="true" className="text-neutral-500 shrink-0">·</span>
+              <span className="shrink-0 whitespace-nowrap">
+                {currentShow.seasons_count}{' '}
+                {currentShow.seasons_count === 1 ? 'Season' : 'Seasons'}
+              </span>
+              {currentShow.status && (
+                <>
+                  <span aria-hidden="true" className="text-neutral-500 shrink-0">·</span>
+                  <span className="text-rose-400 truncate whitespace-nowrap">{currentShow.status}</span>
+                </>
+              )}
+            </div>
+
+            {/* Title */}
+            <h1 className="text-base sm:text-2xl md:text-4xl lg:text-5xl font-black tracking-tight text-white uppercase drop-shadow-md leading-tight line-clamp-1 sm:line-clamp-2">
+              {currentShow.title}
+            </h1>
+
+            {/* Overview (hidden on compact mobile to preserve 16:9 thumbnail visibility) */}
+            {currentShow.overview && (
+              <p className="hidden sm:block text-xs md:text-sm lg:text-base text-neutral-300 line-clamp-2 lg:line-clamp-3 leading-relaxed drop-shadow">
+                {currentShow.overview}
+              </p>
+            )}
+
+            {/* Genres (tablet/desktop) */}
+            {currentShow.genres && currentShow.genres.length > 0 && (
+              <div className="hidden md:flex items-center gap-2 text-xs text-neutral-400">
+                <span className="text-neutral-500">Genres:</span>
+                <span className="truncate">{currentShow.genres.map((g) => g.name).join(' · ')}</span>
+              </div>
+            )}
+
+            {/* Call to Actions */}
+            <div className="flex items-center gap-2 sm:gap-3 pt-1 sm:pt-2">
+              {currentShow.youtube_trailer_id && onPlayTrailer && (
+                <button
+                  type="button"
+                  onClick={() => onPlayTrailer(currentShow.youtube_trailer_id!)}
+                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[11px] sm:text-sm transition-colors shadow-lg shadow-rose-900/30 cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="w-3 h-3 sm:w-4 sm:h-4 fill-current" />
+                  <span className="sm:hidden">Trailer</span>
+                  <span className="hidden sm:inline">Watch Official Trailer</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => onPlayTrailer(currentShow.youtube_trailer_id!)}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition-colors shadow-lg shadow-rose-900/30 cursor-pointer"
+                onClick={() => onSelect(currentShow.slug)}
+                className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-lg bg-neutral-900/90 hover:bg-neutral-800 text-white border border-neutral-700 font-semibold text-[11px] sm:text-sm transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Watch Official Trailer</span>
+                <Info className="w-3 h-3 sm:w-4 sm:h-4" />
+                <span className="sm:hidden">Details</span>
+                <span className="hidden sm:inline">Series Details &amp; Episodes</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onSelect(currentShow.slug)}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-neutral-900/90 hover:bg-neutral-800 text-white border border-neutral-700 font-semibold text-sm transition-colors cursor-pointer"
-            >
-              <Info className="w-4 h-4" />
-              <span>Series Details &amp; Episodes</span>
-            </button>
+            </div>
           </div>
         </div>
+
+        {/* Previous / Next Controls */}
+        {count > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={goToPrev}
+              aria-label="Previous slide"
+              className="hidden sm:flex absolute left-3 md:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 md:w-10 md:h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 text-white items-center justify-center opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-all cursor-pointer backdrop-blur-sm"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={goToNext}
+              aria-label="Next slide"
+              className="hidden sm:flex absolute right-3 md:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 md:w-10 md:h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 text-white items-center justify-center opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-all cursor-pointer backdrop-blur-sm"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+
+            {/* Subtle Slide Indicator Dots inside bottom right on desktop / bottom center on narrow mobile */}
+            <div
+              className="absolute bottom-2.5 sm:bottom-4 right-3 sm:right-6 z-20 flex items-center gap-1.5"
+              role="tablist"
+              aria-label="Featured series slides"
+            >
+              {shows.map((slide, idx) => {
+                const isActive = idx === activeIndex;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={`Go to slide ${idx + 1}: ${slide.title}`}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`h-1 sm:h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                      isActive
+                        ? 'w-5 sm:w-7 bg-rose-600'
+                        : 'w-1.5 sm:w-2 bg-white/40 hover:bg-white/70'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Previous / Next Controls */}
+      {/* Responsive 16:9 Thumbnail Strip */}
       {count > 1 && (
-        <>
-          <button
-            type="button"
-            onClick={goToPrev}
-            aria-label="Previous slide"
-            className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 border border-white/15 text-white items-center justify-center opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-all cursor-pointer backdrop-blur-sm"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={goToNext}
-            aria-label="Next slide"
-            className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 border border-white/15 text-white items-center justify-center opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-all cursor-pointer backdrop-blur-sm"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-
-          {/* Bottom Slide Indicators */}
-          <div
-            className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2"
-            role="tablist"
-            aria-label="Featured series slides"
-          >
-            {shows.map((slide, idx) => {
-              const isActive = idx === activeIndex;
-              return (
-                <button
-                  key={slide.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-label={`Go to slide ${idx + 1}: ${slide.title}`}
-                  onClick={() => setActiveIndex(idx)}
-                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                    isActive
-                      ? 'w-7 bg-rose-600'
-                      : 'w-2 bg-white/35 hover:bg-white/60'
-                  }`}
+        <div
+          className="mt-2.5 sm:mt-3.5 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar pb-1"
+          aria-label="Slide thumbnails"
+        >
+          {shows.map((slide, idx) => {
+            const isActive = idx === activeIndex;
+            return (
+              <button
+                key={`thumb-${slide.id}`}
+                type="button"
+                onClick={() => setActiveIndex(idx)}
+                aria-label={`Preview ${slide.title}`}
+                aria-current={isActive ? 'true' : undefined}
+                className={`relative w-20 sm:w-28 md:w-32 lg:w-36 aspect-video rounded-lg overflow-hidden shrink-0 border transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                  isActive
+                    ? 'border-rose-500 ring-1 ring-rose-500/70 opacity-100 scale-[1.02]'
+                    : 'border-neutral-800 opacity-55 hover:opacity-90 hover:border-neutral-600'
+                }`}
+              >
+                <SmartImage
+                  src={slide.backdrop_url}
+                  fallbackSrc={slide.poster_url}
+                  alt={slide.title}
+                  className="w-full h-full object-cover"
+                  fallback={
+                    <div className="w-full h-full bg-neutral-900 flex items-center justify-center text-[9px] text-neutral-400 px-1 truncate">
+                      {slide.title}
+                    </div>
+                  }
                 />
-              );
-            })}
-          </div>
-        </>
+                {isActive && (
+                  <div className="absolute inset-x-0 bottom-0 h-0.5 bg-rose-500" />
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
-    </div>
+    </section>
   );
 };
