@@ -347,6 +347,32 @@ function hydrateSeason<T extends Record<string, any>>(
   };
 }
 
+function parseOttPlatforms(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const slug = item.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,32}$/.test(slug)) continue;
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    out.push(slug);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -628,6 +654,7 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           seo_title TEXT,
           seo_meta_description TEXT,
           keywords TEXT,
+          ott_platforms TEXT DEFAULT '[]',
           is_featured INTEGER DEFAULT 0,
           is_trending INTEGER DEFAULT 0,
           is_published INTEGER DEFAULT 1,
@@ -747,6 +774,9 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     const alterStatements: string[] = [];
     if (!showCols.has('content_rating')) {
       alterStatements.push("ALTER TABLE tv_shows ADD COLUMN content_rating TEXT DEFAULT 'TV-MA'");
+    }
+    if (!showCols.has('ott_platforms')) {
+      alterStatements.push("ALTER TABLE tv_shows ADD COLUMN ott_platforms TEXT DEFAULT '[]'");
     }
     if (!epCols.has('language')) {
       alterStatements.push("ALTER TABLE episodes ADD COLUMN language TEXT DEFAULT 'English'");
@@ -1019,6 +1049,7 @@ export default {
 
         const search = (url.searchParams.get('search') || '').trim();
         const genre = (url.searchParams.get('genre') || '').trim();
+        const platform = (url.searchParams.get('platform') || '').trim().toLowerCase();
         const status = (url.searchParams.get('status') || '').trim();
         const yearParam = url.searchParams.get('year');
         const year = yearParam ? parseInt(yearParam, 10) : null;
@@ -1051,6 +1082,14 @@ export default {
           whereClauses.push('(g.slug = ? OR g.id = ?)');
           params.push(genre, genre);
         }
+        if (platform) {
+          if (/^[a-z0-9-]{1,32}$/.test(platform)) {
+            whereClauses.push('s.ott_platforms LIKE ?');
+            params.push(`%"${platform}"%`);
+          } else {
+            whereClauses.push('1 = 0');
+          }
+        }
 
         let orderBy = 's.created_at DESC';
         if (sort === 'rating') orderBy = 's.imdb_rating DESC, s.updated_at DESC';
@@ -1074,6 +1113,7 @@ export default {
           .all<any>();
 
         for (const show of shows) {
+          show.ott_platforms = parseOttPlatforms(show.ott_platforms);
           const gRes = await dbOrRes
             .prepare(
               `SELECT g.id, g.name, g.slug FROM genres g
@@ -1143,6 +1183,7 @@ export default {
           .bind(show.id)
           .all<{ id: string; name: string; slug: string; description: string }>();
         show.genres = genresRes.results;
+        show.ott_platforms = parseOttPlatforms(show.ott_platforms);
 
         const seasonsRes = await dbOrRes
           .prepare('SELECT * FROM seasons WHERE tv_show_id = ? AND is_published = 1 ORDER BY season_number ASC')
@@ -1423,14 +1464,16 @@ export default {
           const endYear = s.end_year ? Math.min(2100, Math.max(1900, parseInt(s.end_year, 10))) : null;
           const imdbRating = Math.min(10, Math.max(0, parseFloat(s.imdb_rating) || 0.0));
 
+          const ottPlatformsJson = JSON.stringify(parseOttPlatforms(s.ott_platforms));
+
           await dbOrRes
             .prepare(
               `INSERT INTO tv_shows (
                 id, title, slug, original_title, overview, full_description, release_year, end_year,
                 status, content_rating, country, language, imdb_rating, seasons_count, episodes_count, cast_members,
                 director, creator, poster_url, backdrop_url, youtube_trailer_id, seo_title,
-                seo_meta_description, keywords, is_featured, is_trending, is_published, view_count, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                seo_meta_description, keywords, ott_platforms, is_featured, is_trending, is_published, view_count, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title, slug = excluded.slug, original_title = excluded.original_title,
                 overview = excluded.overview, full_description = excluded.full_description,
@@ -1441,6 +1484,7 @@ export default {
                 poster_url = excluded.poster_url, backdrop_url = excluded.backdrop_url,
                 youtube_trailer_id = excluded.youtube_trailer_id, seo_title = excluded.seo_title,
                 seo_meta_description = excluded.seo_meta_description, keywords = excluded.keywords,
+                ott_platforms = excluded.ott_platforms,
                 is_featured = excluded.is_featured, is_trending = excluded.is_trending,
                 is_published = excluded.is_published, updated_at = excluded.updated_at`
             )
@@ -1469,6 +1513,7 @@ export default {
               String(s.seo_title || s.title).trim(),
               String(s.seo_meta_description || s.overview || '').trim(),
               String(s.keywords || '').trim(),
+              ottPlatformsJson,
               s.is_featured ? 1 : 0,
               s.is_trending ? 1 : 0,
               s.is_published ? 1 : 0,
@@ -1895,6 +1940,7 @@ export default {
             .all<any>();
 
           for (const show of shows) {
+            show.ott_platforms = parseOttPlatforms(show.ott_platforms);
             const gRes = await dbOrRes
               .prepare(
                 `SELECT g.id, g.name, g.slug FROM genres g
@@ -1938,14 +1984,16 @@ export default {
           const id = generateId('show');
           const now = new Date().toISOString();
 
+          const ottPlatformsJson = JSON.stringify(parseOttPlatforms(body.ott_platforms));
+
           await dbOrRes
             .prepare(
               `INSERT INTO tv_shows (
                 id, title, slug, original_title, overview, full_description, release_year, end_year,
                 status, content_rating, country, language, imdb_rating, seasons_count, episodes_count, cast_members,
                 director, creator, poster_url, backdrop_url, youtube_trailer_id, seo_title,
-                seo_meta_description, keywords, is_featured, is_trending, is_published, view_count, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                seo_meta_description, keywords, ott_platforms, is_featured, is_trending, is_published, view_count, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -1972,6 +2020,7 @@ export default {
               String(body.seo_title || body.title).trim(),
               String(body.seo_meta_description || body.overview || '').trim(),
               String(body.keywords || '').trim(),
+              ottPlatformsJson,
               body.is_featured ? 1 : 0,
               body.is_trending ? 1 : 0,
               body.is_published ? 1 : 0,
@@ -2015,6 +2064,7 @@ export default {
             const show = await dbOrRes.prepare('SELECT * FROM tv_shows WHERE id = ?').bind(id).first<any>();
             if (!show) return jsonResponse({ error: 'TV Show not found' }, 404);
 
+            show.ott_platforms = parseOttPlatforms(show.ott_platforms);
             show.genres = (
               await dbOrRes
                 .prepare(
@@ -2042,7 +2092,7 @@ export default {
 
           if (method === 'PUT') {
             const body = await readJsonBody(request);
-            const existing = await dbOrRes.prepare('SELECT id FROM tv_shows WHERE id = ?').bind(id).first();
+            const existing = await dbOrRes.prepare('SELECT * FROM tv_shows WHERE id = ?').bind(id).first<any>();
             if (!existing) return jsonResponse({ error: 'TV Show not found' }, 404);
 
             if (!body?.title || typeof body.title !== 'string' || !body.title.trim()) {
@@ -2068,6 +2118,11 @@ export default {
             const imdbRating = Math.min(10, Math.max(0, parseFloat(body.imdb_rating) || 0.0));
             const now = new Date().toISOString();
 
+            const nextOttPlatforms =
+              body.ott_platforms !== undefined
+                ? JSON.stringify(parseOttPlatforms(body.ott_platforms))
+                : JSON.stringify(parseOttPlatforms(existing.ott_platforms));
+
             await dbOrRes
               .prepare(
                 `UPDATE tv_shows SET
@@ -2075,7 +2130,7 @@ export default {
                   release_year = ?, end_year = ?, status = ?, content_rating = ?, country = ?, language = ?,
                   imdb_rating = ?, cast_members = ?, director = ?, creator = ?, poster_url = ?,
                   backdrop_url = ?, youtube_trailer_id = ?, seo_title = ?, seo_meta_description = ?,
-                  keywords = ?, is_featured = ?, is_trending = ?, is_published = ?, updated_at = ?
+                  keywords = ?, ott_platforms = ?, is_featured = ?, is_trending = ?, is_published = ?, updated_at = ?
                 WHERE id = ?`
               )
               .bind(
@@ -2100,6 +2155,7 @@ export default {
                 String(body.seo_title || '').trim(),
                 String(body.seo_meta_description || '').trim(),
                 String(body.keywords || '').trim(),
+                nextOttPlatforms,
                 body.is_featured ? 1 : 0,
                 body.is_trending ? 1 : 0,
                 body.is_published ? 1 : 0,

@@ -4,6 +4,7 @@ import { publicApi } from '../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../components/TrailerModal';
 import { ShowCard } from '../components/ShowCard';
 import { SmartImage } from '../components/SmartImage';
+import { OTT_PLATFORMS } from '../components/OttPlatformsBar';
 import {
   Star,
   Play,
@@ -394,6 +395,26 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                   {show.cast_members || 'N/A'}
                 </span>
               </div>
+              {show.ott_platforms && show.ott_platforms.length > 0 && (
+                <div className="col-span-2 sm:col-span-3 pt-2 border-t border-neutral-800/70">
+                  <span className="text-neutral-500 block mb-1">OTT Platforms</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {show.ott_platforms.map((pid) => {
+                      const matched = OTT_PLATFORMS.find((p) => p.id === pid);
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => onNavigate(`/shows?platform=${encodeURIComponent(pid)}`)}
+                          className="text-neutral-200 hover:text-rose-400 font-medium underline underline-offset-4 decoration-neutral-700 hover:decoration-rose-500 transition-colors cursor-pointer"
+                        >
+                          {matched ? matched.name : pid}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -268,6 +268,32 @@ function hydrateSeason<T extends Record<string, any>>(
   };
 }
 
+function parseOttPlatforms(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const slug = item.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,32}$/.test(slug)) continue;
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    out.push(slug);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -378,6 +404,7 @@ async function handlePublicShowsList(req: Request, res: Response) {
 
     const search = (req.query.search as string || '').trim();
     const genre = (req.query.genre as string || '').trim();
+    const platform = (req.query.platform as string || '').trim().toLowerCase();
     const status = (req.query.status as string || '').trim();
     const year = req.query.year ? parseInt(req.query.year as string, 10) : null;
     const sort = (req.query.sort as string || 'newest').trim();
@@ -418,6 +445,15 @@ async function handlePublicShowsList(req: Request, res: Response) {
       params.push(genre, genre);
     }
 
+    if (platform) {
+      if (/^[a-z0-9-]{1,32}$/.test(platform)) {
+        whereClauses.push('s.ott_platforms LIKE ?');
+        params.push(`%"${platform}"%`);
+      } else {
+        whereClauses.push('1 = 0');
+      }
+    }
+
     let orderBy = 's.created_at DESC';
     if (sort === 'rating') {
       orderBy = 's.imdb_rating DESC, s.updated_at DESC';
@@ -444,7 +480,7 @@ async function handlePublicShowsList(req: Request, res: Response) {
         s.id, s.title, s.slug, s.original_title, s.overview, s.release_year, s.end_year,
         s.status, s.content_rating, s.country, s.language, s.imdb_rating, s.seasons_count, s.episodes_count,
         s.cast_members, s.director, s.creator, s.poster_url, s.backdrop_url, s.youtube_trailer_id,
-        s.is_featured, s.is_trending, s.view_count, s.created_at, s.updated_at
+        s.ott_platforms, s.is_featured, s.is_trending, s.view_count, s.created_at, s.updated_at
       FROM tv_shows s
       ${genreJoin}
       ${whereSql}
@@ -455,6 +491,7 @@ async function handlePublicShowsList(req: Request, res: Response) {
     const shows = queryAll(db, querySql, [...params, limit, offset]);
 
     for (const show of shows) {
+      show.ott_platforms = parseOttPlatforms(show.ott_platforms);
       show.genres = queryAll(
         db,
         `SELECT g.id, g.name, g.slug FROM genres g
@@ -501,6 +538,7 @@ async function handlePublicShowDetail(req: Request, res: Response) {
       [show.id]
     );
     show.genres = genres;
+    show.ott_platforms = parseOttPlatforms(show.ott_platforms);
 
     const seasons = queryAll(
       db,
@@ -1135,6 +1173,7 @@ async function handleAdminShowsList(req: Request, res: Response) {
     const shows = queryAll(db, querySql, [...params, limit, offset]);
 
     for (const show of shows) {
+      show.ott_platforms = parseOttPlatforms(show.ott_platforms);
       show.genres = queryAll(
         db,
         `SELECT g.id, g.name, g.slug FROM genres g
@@ -1168,6 +1207,7 @@ async function handleAdminShowDetail(req: Request, res: Response) {
       return;
     }
 
+    show.ott_platforms = parseOttPlatforms(show.ott_platforms);
     show.genres = queryAll(
       db,
       `SELECT g.id, g.name, g.slug FROM genres g
@@ -1232,14 +1272,16 @@ async function handleAdminCreateShow(req: Request, res: Response) {
     const id = generateId('show');
     const now = new Date().toISOString();
 
+    const ottPlatformsJson = JSON.stringify(parseOttPlatforms(body.ott_platforms));
+
     execute(
       db,
       `INSERT INTO tv_shows (
         id, title, slug, original_title, overview, full_description, release_year, end_year,
         status, content_rating, country, language, imdb_rating, seasons_count, episodes_count, cast_members,
         director, creator, poster_url, backdrop_url, youtube_trailer_id, seo_title,
-        seo_meta_description, keywords, is_featured, is_trending, is_published, view_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        seo_meta_description, keywords, ott_platforms, is_featured, is_trending, is_published, view_count, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         body.title.trim(),
@@ -1265,6 +1307,7 @@ async function handleAdminCreateShow(req: Request, res: Response) {
         String(body.seo_title || body.title).trim(),
         String(body.seo_meta_description || body.overview || '').trim(),
         String(body.keywords || '').trim(),
+        ottPlatformsJson,
         body.is_featured ? 1 : 0,
         body.is_trending ? 1 : 0,
         body.is_published ? 1 : 0,
@@ -1302,7 +1345,7 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
     const id = req.params.id;
     const body = req.body || {};
 
-    const existing = queryOne(db, 'SELECT id FROM tv_shows WHERE id = ?', [id]);
+    const existing = queryOne<any>(db, 'SELECT * FROM tv_shows WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'TV Show not found' });
       return;
@@ -1336,6 +1379,11 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
     const imdbRating = Math.min(10, Math.max(0, parseFloat(body.imdb_rating) || 0.0));
     const now = new Date().toISOString();
 
+    const nextOttPlatforms =
+      body.ott_platforms !== undefined
+        ? JSON.stringify(parseOttPlatforms(body.ott_platforms))
+        : JSON.stringify(parseOttPlatforms(existing.ott_platforms));
+
     execute(
       db,
       `UPDATE tv_shows SET
@@ -1343,7 +1391,7 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
         release_year = ?, end_year = ?, status = ?, content_rating = ?, country = ?, language = ?,
         imdb_rating = ?, cast_members = ?, director = ?, creator = ?, poster_url = ?,
         backdrop_url = ?, youtube_trailer_id = ?, seo_title = ?, seo_meta_description = ?,
-        keywords = ?, is_featured = ?, is_trending = ?, is_published = ?, updated_at = ?
+        keywords = ?, ott_platforms = ?, is_featured = ?, is_trending = ?, is_published = ?, updated_at = ?
       WHERE id = ?`,
       [
         body.title.trim(),
@@ -1367,6 +1415,7 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
         String(body.seo_title || '').trim(),
         String(body.seo_meta_description || '').trim(),
         String(body.keywords || '').trim(),
+        nextOttPlatforms,
         body.is_featured ? 1 : 0,
         body.is_trending ? 1 : 0,
         body.is_published ? 1 : 0,

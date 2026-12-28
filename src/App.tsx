@@ -154,6 +154,7 @@ function AppContent() {
         onNavigate={navigate}
         initialSearch={searchParams.get('search') || ''}
         initialGenre={searchParams.get('genre') || ''}
+        initialPlatform={searchParams.get('platform') || ''}
         initialSort={searchParams.get('sort') || 'newest'}
         initialTrending={searchParams.get('trending') === 'true'}
       />

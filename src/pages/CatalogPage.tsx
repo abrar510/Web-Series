@@ -2,12 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { TvShow, Genre } from '../types';
 import { publicApi } from '../services/api';
 import { ShowCard } from '../components/ShowCard';
+import { OTT_PLATFORMS } from '../components/OttPlatformsBar';
 import { Search, ChevronLeft, ChevronRight, X, AlertCircle } from 'lucide-react';
 
 interface CatalogPageProps {
   onNavigate: (path: string) => void;
   initialSearch?: string;
   initialGenre?: string;
+  initialPlatform?: string;
   initialSort?: string;
   initialTrending?: boolean;
 }
@@ -16,6 +18,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   onNavigate,
   initialSearch = '',
   initialGenre = '',
+  initialPlatform = '',
   initialSort = 'newest',
   initialTrending = false,
 }) => {
@@ -26,12 +29,14 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   const [search, setSearch] = useState(initialSearch);
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
+  const [selectedPlatform, setSelectedPlatform] = useState(initialPlatform);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedSort, setSelectedSort] = useState(initialSort);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const prevInitialSearchRef = useRef(initialSearch);
+  const prevInitialPlatformRef = useRef(initialPlatform);
 
   useEffect(() => {
     publicApi.getGenres().then(setGenres).catch(console.error);
@@ -49,19 +54,28 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   }, [initialGenre]);
 
   useEffect(() => {
+    if (prevInitialPlatformRef.current !== initialPlatform) {
+      setSelectedPlatform(initialPlatform);
+      setPage(1);
+    }
+  }, [initialPlatform]);
+
+  useEffect(() => {
     setSelectedSort(initialSort);
   }, [initialSort]);
 
-  const fetchShows = async (searchOverride?: string) => {
+  const fetchShows = async (searchOverride?: string, platformOverride?: string) => {
     setLoading(true);
     setError(null);
     const activeSearch = searchOverride !== undefined ? searchOverride : search;
+    const activePlatform = platformOverride !== undefined ? platformOverride : selectedPlatform;
     try {
       const res = await publicApi.getShows({
         page,
         limit: 18,
         search: activeSearch.trim() || undefined,
         genre: selectedGenre || undefined,
+        platform: activePlatform || undefined,
         status: selectedStatus || undefined,
         sort: selectedSort,
         trending: initialTrending || undefined,
@@ -81,13 +95,18 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   useEffect(() => {
     const initialSearchChanged = prevInitialSearchRef.current !== initialSearch;
-    if (initialSearchChanged) {
+    const initialPlatformChanged = prevInitialPlatformRef.current !== initialPlatform;
+    if (initialSearchChanged || initialPlatformChanged) {
       prevInitialSearchRef.current = initialSearch;
-      fetchShows(initialSearch);
+      prevInitialPlatformRef.current = initialPlatform;
+      fetchShows(
+        initialSearchChanged ? initialSearch : undefined,
+        initialPlatformChanged ? initialPlatform : undefined
+      );
       return;
     }
     fetchShows();
-  }, [page, selectedGenre, selectedStatus, selectedSort, initialTrending, initialSearch]);
+  }, [page, selectedGenre, selectedPlatform, selectedStatus, selectedSort, initialTrending, initialSearch, initialPlatform]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,12 +117,13 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const clearFilters = () => {
     setSearch('');
     setSelectedGenre('');
+    setSelectedPlatform('');
     setSelectedStatus('');
     setSelectedSort('newest');
     setPage(1);
   };
 
-  const hasActiveFilters = Boolean(search || selectedGenre || selectedStatus || selectedSort !== 'newest');
+  const hasActiveFilters = Boolean(search || selectedGenre || selectedPlatform || selectedStatus || selectedSort !== 'newest');
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -153,6 +173,25 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 {genres.map((g) => (
                   <option key={g.id} value={g.slug}>
                     {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-neutral-500 font-medium">Platform:</span>
+              <select
+                value={selectedPlatform}
+                onChange={(e) => {
+                  setSelectedPlatform(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-neutral-950 border border-neutral-800 text-neutral-200 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-rose-500 cursor-pointer"
+              >
+                <option value="">All Platforms</option>
+                {OTT_PLATFORMS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
                   </option>
                 ))}
               </select>

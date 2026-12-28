@@ -79,6 +79,7 @@ export const publicApi = {
       limit?: number;
       search?: string;
       genre?: string;
+      platform?: string;
       status?: string;
       year?: number;
       sort?: string;
@@ -91,6 +92,7 @@ export const publicApi = {
     if (params.limit) sp.set('limit', String(params.limit));
     if (params.search) sp.set('search', params.search);
     if (params.genre) sp.set('genre', params.genre);
+    if (params.platform) sp.set('platform', params.platform);
     if (params.status) sp.set('status', params.status);
     if (params.year) sp.set('year', String(params.year));
     if (params.sort) sp.set('sort', params.sort);

@@ -65,6 +65,9 @@ function applyAdditiveMigrations(db: SqlJsDatabase): void {
   if (!showCols.has('content_rating')) {
     db.run("ALTER TABLE tv_shows ADD COLUMN content_rating TEXT DEFAULT 'TV-MA';");
   }
+  if (!showCols.has('ott_platforms')) {
+    db.run("ALTER TABLE tv_shows ADD COLUMN ott_platforms TEXT DEFAULT '[]';");
+  }
 
   const epCols = getTableColumns(db, 'episodes');
   if (!epCols.has('language')) {

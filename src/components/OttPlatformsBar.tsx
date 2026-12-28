@@ -8,7 +8,7 @@ export interface OttPlatform {
   icon: React.ReactNode;
 }
 
-const OTT_PLATFORMS: OttPlatform[] = [
+export const OTT_PLATFORMS: OttPlatform[] = [
   {
     id: 'netflix',
     name: 'Netflix',

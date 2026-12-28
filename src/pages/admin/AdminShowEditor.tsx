@@ -3,6 +3,7 @@ import { Genre, MediaAsset } from '../../types';
 import { adminApi } from '../../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../../components/TrailerModal';
 import { SmartImage } from '../../components/SmartImage';
+import { OTT_PLATFORMS } from '../../components/OttPlatformsBar';
 import { normalizeImageUrl } from '../../utils/mediaUrl';
 import {
   Save,
@@ -70,6 +71,7 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
   const [status, setStatus] = useState<'Ongoing' | 'Completed' | 'Upcoming'>('Ongoing');
   const [contentRating, setContentRating] = useState('TV-14');
   const [selectedGenreIds, setSelectedGenreIds] = useState<string[]>([]);
+  const [selectedOttPlatforms, setSelectedOttPlatforms] = useState<string[]>([]);
   const [country, setCountry] = useState('United States');
   const [language, setLanguage] = useState('English');
   const [imdbRating, setImdbRating] = useState('8.0');
@@ -145,6 +147,9 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
           if (s.genres) {
             setSelectedGenreIds(s.genres.map((g) => g.id));
           }
+          if (Array.isArray(s.ott_platforms)) {
+            setSelectedOttPlatforms(s.ott_platforms);
+          }
         })
         .catch((err) => setError(err?.message || 'Failed to load show'))
         .finally(() => setLoading(false));
@@ -164,6 +169,14 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
       setSelectedGenreIds(selectedGenreIds.filter((id) => id !== genreId));
     } else {
       setSelectedGenreIds([...selectedGenreIds, genreId]);
+    }
+  };
+
+  const toggleOttPlatform = (platformId: string) => {
+    if (selectedOttPlatforms.includes(platformId)) {
+      setSelectedOttPlatforms(selectedOttPlatforms.filter((id) => id !== platformId));
+    } else {
+      setSelectedOttPlatforms([...selectedOttPlatforms, platformId]);
     }
   };
 
@@ -253,6 +266,7 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
       is_trending: isTrending ? 1 : 0,
       is_published: publishState ? 1 : 0,
       genre_ids: selectedGenreIds,
+      ott_platforms: selectedOttPlatforms,
     };
 
     try {
@@ -755,6 +769,32 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
                   >
                     {isSelected && '✓ '}
                     {g.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-300 mb-2">
+              Select OTT Platforms (Multi-select)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {OTT_PLATFORMS.map((p) => {
+                const isSelected = selectedOttPlatforms.includes(p.id);
+                return (
+                  <button
+                    type="button"
+                    key={p.id}
+                    onClick={() => toggleOttPlatform(p.id)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-rose-600 text-white shadow-sm'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-white border border-neutral-800'
+                    }`}
+                  >
+                    {isSelected && '✓ '}
+                    {p.name}
                   </button>
                 );
               })}

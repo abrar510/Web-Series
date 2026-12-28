@@ -111,8 +111,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
       {/* OTT Platforms Row */}
       <OttPlatformsBar
-        onSelectPlatform={(platformName) =>
-          onNavigate(`/shows?search=${encodeURIComponent(platformName)}`)
+        onSelectPlatform={(platformId) =>
+          onNavigate(`/shows?platform=${encodeURIComponent(platformId)}`)
         }
       />
 

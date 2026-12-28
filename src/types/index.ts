@@ -110,6 +110,7 @@ export interface TvShow {
   view_count: number;
   created_at: string;
   updated_at: string;
+  ott_platforms?: string[];
   genres?: Genre[];
   seasons?: Season[];
   related?: TvShow[];
