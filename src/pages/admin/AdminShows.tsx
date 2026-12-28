@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { TvShow } from '../../types';
 import { adminApi } from '../../services/api';
 import { SmartImage } from '../../components/SmartImage';
+import { OTT_PLATFORMS } from '../../components/OttPlatformsBar';
 import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle, AlertCircle, CheckCircle2, X } from 'lucide-react';
 
 interface AdminShowsProps {
@@ -205,6 +206,13 @@ export const AdminShows: React.FC<AdminShowsProps> = ({
                       {show.genres && show.genres.length > 0 && (
                         <div className="text-[10px] text-neutral-400 mt-0.5 truncate">
                           {show.genres.map((g) => g.name).join(', ')}
+                        </div>
+                      )}
+                      {show.ott_platforms && show.ott_platforms.length > 0 && (
+                        <div className="text-[10px] text-rose-400/90 mt-0.5 truncate">
+                          {show.ott_platforms
+                            .map((pid) => OTT_PLATFORMS.find((p) => p.id === pid)?.name || pid)
+                            .join(', ')}
                         </div>
                       )}
                     </td>

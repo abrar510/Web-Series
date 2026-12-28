@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { TvShow, Genre } from '../types';
 import { publicApi } from '../services/api';
 import { ShowCard } from '../components/ShowCard';
-import { OTT_PLATFORMS } from '../components/OttPlatformsBar';
+import { OTT_PLATFORMS, normalizeOttPlatformId } from '../components/OttPlatformsBar';
 import { Search, ChevronLeft, ChevronRight, X, AlertCircle } from 'lucide-react';
 
 interface CatalogPageProps {
@@ -27,38 +27,42 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const normalizedInitialPlatform = normalizeOttPlatformId(initialPlatform);
   const [search, setSearch] = useState(initialSearch);
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
-  const [selectedPlatform, setSelectedPlatform] = useState(initialPlatform);
+  const [selectedPlatform, setSelectedPlatform] = useState(normalizedInitialPlatform);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedSort, setSelectedSort] = useState(initialSort);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const prevInitialSearchRef = useRef(initialSearch);
-  const prevInitialPlatformRef = useRef(initialPlatform);
+  const prevInitialPlatformRef = useRef(normalizedInitialPlatform);
+
+  const syncUrlParams = (next: {
+    search?: string;
+    genre?: string;
+    platform?: string;
+    sort?: string;
+    trending?: boolean;
+  }) => {
+    const sp = new URLSearchParams();
+    if (next.search?.trim()) sp.set('search', next.search.trim());
+    if (next.genre) sp.set('genre', next.genre);
+    if (next.platform) sp.set('platform', next.platform);
+    if (next.sort && next.sort !== 'newest') sp.set('sort', next.sort);
+    if (next.trending) sp.set('trending', 'true');
+    const qs = sp.toString();
+    window.history.replaceState({}, '', qs ? `/shows?${qs}` : '/shows');
+  };
 
   useEffect(() => {
     publicApi.getGenres().then(setGenres).catch(console.error);
   }, []);
 
   useEffect(() => {
-    if (prevInitialSearchRef.current !== initialSearch) {
-      setSearch(initialSearch);
-      setPage(1);
-    }
-  }, [initialSearch]);
-
-  useEffect(() => {
     setSelectedGenre(initialGenre);
   }, [initialGenre]);
-
-  useEffect(() => {
-    if (prevInitialPlatformRef.current !== initialPlatform) {
-      setSelectedPlatform(initialPlatform);
-      setPage(1);
-    }
-  }, [initialPlatform]);
 
   useEffect(() => {
     setSelectedSort(initialSort);
@@ -95,22 +99,32 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   useEffect(() => {
     const initialSearchChanged = prevInitialSearchRef.current !== initialSearch;
-    const initialPlatformChanged = prevInitialPlatformRef.current !== initialPlatform;
+    const initialPlatformChanged = prevInitialPlatformRef.current !== normalizedInitialPlatform;
     if (initialSearchChanged || initialPlatformChanged) {
       prevInitialSearchRef.current = initialSearch;
-      prevInitialPlatformRef.current = initialPlatform;
+      prevInitialPlatformRef.current = normalizedInitialPlatform;
+      if (initialSearchChanged) setSearch(initialSearch);
+      if (initialPlatformChanged) setSelectedPlatform(normalizedInitialPlatform);
+      setPage(1);
       fetchShows(
         initialSearchChanged ? initialSearch : undefined,
-        initialPlatformChanged ? initialPlatform : undefined
+        initialPlatformChanged ? normalizedInitialPlatform : undefined
       );
       return;
     }
     fetchShows();
-  }, [page, selectedGenre, selectedPlatform, selectedStatus, selectedSort, initialTrending, initialSearch, initialPlatform]);
+  }, [page, selectedGenre, selectedPlatform, selectedStatus, selectedSort, initialTrending, initialSearch, normalizedInitialPlatform]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
+    syncUrlParams({
+      search,
+      genre: selectedGenre,
+      platform: selectedPlatform,
+      sort: selectedSort,
+      trending: initialTrending,
+    });
     fetchShows();
   };
 
@@ -121,18 +135,24 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     setSelectedStatus('');
     setSelectedSort('newest');
     setPage(1);
+    window.history.replaceState({}, '', '/shows');
   };
 
   const hasActiveFilters = Boolean(search || selectedGenre || selectedPlatform || selectedStatus || selectedSort !== 'newest');
+  const activePlatformObj = selectedPlatform
+    ? OTT_PLATFORMS.find((p) => p.id === selectedPlatform)
+    : undefined;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
       <div className="mb-8">
         <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white mb-2">
-          TV Shows Catalog
+          {activePlatformObj ? `${activePlatformObj.name} TV Shows` : 'TV Shows Catalog'}
         </h1>
         <p className="text-sm text-neutral-400">
-          Browse complete television series, multi-season guides, and verified episode details.
+          {activePlatformObj
+            ? `Showing published series available on ${activePlatformObj.name}.`
+            : 'Browse complete television series, multi-season guides, and verified episode details.'}
         </p>
       </div>
 
@@ -164,8 +184,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               <select
                 value={selectedGenre}
                 onChange={(e) => {
-                  setSelectedGenre(e.target.value);
+                  const val = e.target.value;
+                  setSelectedGenre(val);
                   setPage(1);
+                  syncUrlParams({
+                    search,
+                    genre: val,
+                    platform: selectedPlatform,
+                    sort: selectedSort,
+                    trending: initialTrending,
+                  });
                 }}
                 className="bg-neutral-950 border border-neutral-800 text-neutral-200 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-rose-500 cursor-pointer"
               >
@@ -183,8 +211,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               <select
                 value={selectedPlatform}
                 onChange={(e) => {
-                  setSelectedPlatform(e.target.value);
+                  const val = e.target.value;
+                  setSelectedPlatform(val);
                   setPage(1);
+                  syncUrlParams({
+                    search,
+                    genre: selectedGenre,
+                    platform: val,
+                    sort: selectedSort,
+                    trending: initialTrending,
+                  });
                 }}
                 className="bg-neutral-950 border border-neutral-800 text-neutral-200 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-rose-500 cursor-pointer"
               >
@@ -219,8 +255,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               <select
                 value={selectedSort}
                 onChange={(e) => {
-                  setSelectedSort(e.target.value);
+                  const val = e.target.value;
+                  setSelectedSort(val);
                   setPage(1);
+                  syncUrlParams({
+                    search,
+                    genre: selectedGenre,
+                    platform: selectedPlatform,
+                    sort: val,
+                    trending: initialTrending,
+                  });
                 }}
                 className="bg-neutral-950 border border-neutral-800 text-neutral-200 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-rose-500 cursor-pointer"
               >
@@ -282,7 +326,11 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
       ) : (
         <div className="py-20 text-center rounded-xl bg-neutral-900/30 border border-neutral-800">
-          <p className="text-sm text-neutral-400 mb-3">No published TV shows match your current query.</p>
+          <p className="text-sm text-neutral-400 mb-3">
+            {activePlatformObj
+              ? `No published TV shows are assigned to ${activePlatformObj.name} yet.`
+              : 'No published TV shows match your current query.'}
+          </p>
           {hasActiveFilters && (
             <button
               onClick={clearFilters}

@@ -263,8 +263,17 @@ export const OTT_PLATFORMS: OttPlatform[] = [
   },
 ];
 
+export function normalizeOttPlatformId(value?: string | null): string {
+  const raw = (value || '').trim().toLowerCase();
+  if (!raw) return '';
+  const exact = OTT_PLATFORMS.find(
+    (p) => p.id === raw || p.name.toLowerCase() === raw
+  );
+  return exact ? exact.id : raw;
+}
+
 interface OttPlatformsBarProps {
-  onSelectPlatform: (platformName: string) => void;
+  onSelectPlatform: (platformId: string) => void;
 }
 
 export const OttPlatformsBar: React.FC<OttPlatformsBarProps> = ({ onSelectPlatform }) => {
@@ -280,7 +289,7 @@ export const OttPlatformsBar: React.FC<OttPlatformsBarProps> = ({ onSelectPlatfo
           <button
             key={platform.id}
             type="button"
-            onClick={() => onSelectPlatform(platform.name)}
+            onClick={() => onSelectPlatform(platform.id)}
             className="group flex flex-col items-center shrink-0 w-[68px] sm:w-[76px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded-xl"
           >
             <div

@@ -1932,8 +1932,8 @@ export default {
           const { results: shows } = await dbOrRes
             .prepare(
               `SELECT id, title, slug, original_title, release_year, end_year, status, content_rating, imdb_rating,
-                      seasons_count, episodes_count, poster_url, backdrop_url, is_featured, is_trending, is_published,
-                      view_count, created_at, updated_at
+                      seasons_count, episodes_count, poster_url, backdrop_url, ott_platforms, is_featured, is_trending,
+                      is_published, view_count, created_at, updated_at
                FROM tv_shows ${whereSql} ORDER BY updated_at DESC LIMIT ? OFFSET ?`
             )
             .bind(...params, limit, offset)
