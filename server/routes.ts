@@ -2394,3 +2394,420 @@ router.delete('/admin/media/:id', requireAdmin, async (req: Request, res: Respon
     res.status(500).json({ error: 'Failed to delete media asset' });
   }
 });
+
+// -----------------------------------------------------------------------------
+// TMDB AUTO-IMPORT PROXY (Admin-only, server-side API key)
+// -----------------------------------------------------------------------------
+
+const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
+const TMDB_IMG_BASE = 'https://image.tmdb.org/t/p';
+const TMDB_LANG_MAP: Record<string, string> = {
+  en: 'English',
+  bn: 'Bengali',
+  hi: 'Hindi',
+  ko: 'Korean',
+  ja: 'Japanese',
+  es: 'Spanish',
+  fr: 'French',
+  de: 'German',
+  zh: 'Chinese',
+  ta: 'Tamil',
+  te: 'Telugu',
+  ml: 'Malayalam',
+  tr: 'Turkish',
+  ar: 'Arabic',
+  it: 'Italian',
+  pt: 'Portuguese',
+  ru: 'Russian',
+  th: 'Thai',
+};
+
+function getTmdbApiKey(): string {
+  return (process.env.TMDB_API_KEY || '').trim();
+}
+
+function buildTmdbImageUrl(rawPath: unknown, size: 'w500' | 'original'): string {
+  if (typeof rawPath !== 'string') return '';
+  const trimmed = rawPath.trim();
+  if (!/^\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/i.test(trimmed)) return '';
+  return `${TMDB_IMG_BASE}/${size}${trimmed}`;
+}
+
+function mapTmdbCertification(rawCert: string): string {
+  const c = rawCert.trim().toUpperCase();
+  if (!c) return 'TV-14';
+  if (['TV-MA', 'TV-14', 'TV-PG', 'TV-G', 'TV-Y7', 'TV-Y', 'NR'].includes(c)) return c;
+  if (['R', 'NC-17', '18', '18+', 'A', 'M'].includes(c)) return 'TV-MA';
+  if (['PG-13', '12', '12A', '13', '14', '15', '16', 'UA', 'U/A'].includes(c)) return 'TV-14';
+  if (['PG'].includes(c)) return 'TV-PG';
+  if (['G', 'U'].includes(c)) return 'TV-G';
+  return 'TV-14';
+}
+
+function mapTmdbOttPlatforms(names: string[]): string[] {
+  const found = new Set<string>();
+  for (const raw of names) {
+    const n = raw.trim().toLowerCase();
+    if (!n) continue;
+    if (n.includes('netflix')) found.add('netflix');
+    if (n.includes('prime video') || n === 'amazon' || n.includes('amazon video')) found.add('prime-video');
+    if (n.includes('disney+') || n.includes('disney plus')) found.add('disney-plus');
+    if (n.includes('hotstar') || n.includes('jiohotstar')) found.add('hotstar');
+    if (n === 'max' || n.includes('hbo')) found.add('max');
+    if (n.includes('apple tv')) found.add('apple-tv');
+    if (n.includes('hulu')) found.add('hulu');
+    if (n.includes('hoichoi')) found.add('hoichoi');
+    if (n.includes('chorki')) found.add('chorki');
+    if (n.includes('sonyliv') || n.includes('sony liv')) found.add('sonyliv');
+    if (n.includes('zee5') || n.includes('zee 5')) found.add('zee5');
+    if (n.includes('paramount')) found.add('paramount');
+  }
+  return Array.from(found);
+}
+
+function trimSeoDescription(text: string, maxLen = 155): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace > 80 ? slice.slice(0, lastSpace) : slice).trim() + '...';
+}
+
+async function fetchTmdbJson(
+  endpointPath: string,
+  params: Record<string, string>,
+  apiKey: string
+): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
+  if (!endpointPath.startsWith('/') || endpointPath.includes('..') || endpointPath.includes('//')) {
+    return { ok: false, status: 400, error: 'Invalid TMDB request path.' };
+  }
+
+  const url = new URL(`${TMDB_BASE_URL}${endpointPath}`);
+  for (const [k, v] of Object.entries(params)) {
+    url.searchParams.set(k, v);
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (apiKey.includes('.') && apiKey.length > 40) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  } else {
+    url.searchParams.set('api_key', apiKey);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(url.toString(), { headers, signal: controller.signal });
+    clearTimeout(timer);
+    if (resp.status === 401) {
+      return { ok: false, status: 502, error: 'TMDB rejected TMDB_API_KEY. Please verify your server secret.' };
+    }
+    if (resp.status === 404) {
+      return { ok: false, status: 404, error: 'Requested title was not found on TMDB.' };
+    }
+    if (resp.status === 429) {
+      return { ok: false, status: 429, error: 'TMDB rate limit reached. Please try again shortly.' };
+    }
+    if (!resp.ok) {
+      return { ok: false, status: 502, error: `TMDB returned HTTP ${resp.status}.` };
+    }
+    const data = await resp.json();
+    return { ok: true, data };
+  } catch (err: any) {
+    clearTimeout(timer);
+    if (err?.name === 'AbortError') {
+      return { ok: false, status: 504, error: 'TMDB request timed out. Please retry.' };
+    }
+    return { ok: false, status: 502, error: 'Unable to reach TMDB API right now.' };
+  }
+}
+
+router.get('/admin/tmdb/status', requireAdmin, (_req: Request, res: Response) => {
+  res.json({ configured: Boolean(getTmdbApiKey()) });
+});
+
+router.get('/admin/tmdb/search', requireAdmin, async (req: Request, res: Response) => {
+  const apiKey = getTmdbApiKey();
+  if (!apiKey) {
+    res.status(503).json({ error: 'TMDB_API_KEY is not configured on the server.' });
+    return;
+  }
+
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  if (!q) {
+    res.json({ results: [] });
+    return;
+  }
+
+  const rawType = String(req.query.type || 'multi').trim().toLowerCase();
+  const type = rawType === 'tv' || rawType === 'movie' ? rawType : 'multi';
+
+  const result = await fetchTmdbJson(
+    `/search/${type}`,
+    { query: q, include_adult: 'false', language: 'en-US', page: '1' },
+    apiKey
+  );
+
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  const items = Array.isArray(result.data?.results) ? result.data.results : [];
+  const normalized = items
+    .map((item: any) => {
+      const mediaType: 'tv' | 'movie' | null =
+        type === 'tv'
+          ? 'tv'
+          : type === 'movie'
+          ? 'movie'
+          : item?.media_type === 'tv' || item?.media_type === 'movie'
+          ? item.media_type
+          : null;
+      if (!mediaType) return null;
+      const numericId = Number(item?.id);
+      if (!Number.isInteger(numericId) || numericId <= 0) return null;
+
+      const title = String(mediaType === 'tv' ? item.name || '' : item.title || '').trim();
+      if (!title) return null;
+      const origTitle = String(
+        mediaType === 'tv' ? item.original_name || title : item.original_title || title
+      ).trim();
+      const rawDate = String(mediaType === 'tv' ? item.first_air_date || '' : item.release_date || '');
+      const yearMatch = rawDate.match(/^(\d{4})/);
+      const rating =
+        typeof item.vote_average === 'number' && Number.isFinite(item.vote_average)
+          ? Math.round(item.vote_average * 10) / 10
+          : 0;
+
+      return {
+        id: numericId,
+        media_type: mediaType,
+        title,
+        original_title: origTitle,
+        release_year: yearMatch ? parseInt(yearMatch[1], 10) : null,
+        rating,
+        overview: String(item.overview || '').trim(),
+        poster_url: buildTmdbImageUrl(item.poster_path, 'w500'),
+        backdrop_url: buildTmdbImageUrl(item.backdrop_path, 'original'),
+        original_language: String(item.original_language || '').trim(),
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 15);
+
+  res.json({ results: normalized });
+});
+
+router.get('/admin/tmdb/details/:type/:id', requireAdmin, async (req: Request, res: Response) => {
+  const apiKey = getTmdbApiKey();
+  if (!apiKey) {
+    res.status(503).json({ error: 'TMDB_API_KEY is not configured on the server.' });
+    return;
+  }
+
+  const rawType = String(req.params.type || '').trim().toLowerCase();
+  const rawId = String(req.params.id || '').trim();
+  if ((rawType !== 'tv' && rawType !== 'movie') || !/^\d{1,10}$/.test(rawId)) {
+    res.status(400).json({ error: 'Invalid TMDB media type or ID.' });
+    return;
+  }
+
+  const append =
+    rawType === 'tv'
+      ? 'credits,videos,content_ratings,watch/providers,keywords'
+      : 'credits,videos,release_dates,watch/providers,keywords';
+
+  const result = await fetchTmdbJson(
+    `/${rawType}/${rawId}`,
+    { append_to_response: append, language: 'en-US' },
+    apiKey
+  );
+
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  const d = result.data || {};
+  const isTv = rawType === 'tv';
+  const title = String(isTv ? d.name || '' : d.title || '').trim();
+  const originalTitle = String(isTv ? d.original_name || title : d.original_title || title).trim();
+  const fullOverview = String(d.overview || '').trim();
+  const tagline = String(d.tagline || '').trim();
+  const shortOverview = tagline && tagline.length >= 16 ? tagline : trimSeoDescription(fullOverview, 220);
+
+  const firstDate = String(isTv ? d.first_air_date || '' : d.release_date || '');
+  const lastDate = String(isTv ? d.last_air_date || '' : '');
+  const releaseYearMatch = firstDate.match(/^(\d{4})/);
+  const releaseYear = releaseYearMatch ? parseInt(releaseYearMatch[1], 10) : new Date().getFullYear();
+
+  const rawStatus = String(d.status || '').trim();
+  let status: 'Ongoing' | 'Completed' | 'Upcoming' = isTv ? 'Ongoing' : 'Completed';
+  if (isTv) {
+    if (rawStatus === 'Ended' || rawStatus === 'Canceled') status = 'Completed';
+    else if (rawStatus === 'Planned' || rawStatus === 'In Production' || rawStatus === 'Pilot') status = 'Upcoming';
+    else status = 'Ongoing';
+  } else {
+    if (rawStatus === 'Released') status = 'Completed';
+    else status = 'Upcoming';
+  }
+
+  let endYear: number | null = null;
+  if (isTv && status === 'Completed') {
+    const endMatch = lastDate.match(/^(\d{4})/);
+    if (endMatch) endYear = parseInt(endMatch[1], 10);
+  }
+
+  // Content rating
+  let contentRating = isTv ? 'TV-14' : 'TV-14';
+  if (isTv && Array.isArray(d.content_ratings?.results)) {
+    const list = d.content_ratings.results;
+    const pick =
+      list.find((r: any) => r?.iso_3166_1 === 'US' && r?.rating) ||
+      list.find((r: any) => r?.iso_3166_1 === 'GB' && r?.rating) ||
+      list.find((r: any) => r?.rating);
+    if (pick?.rating) contentRating = mapTmdbCertification(String(pick.rating));
+  } else if (!isTv && Array.isArray(d.release_dates?.results)) {
+    const list = d.release_dates.results;
+    const extractCert = (entry: any) =>
+      Array.isArray(entry?.release_dates)
+        ? entry.release_dates.find((x: any) => x?.certification && String(x.certification).trim())?.certification || ''
+        : '';
+    const usEntry = list.find((r: any) => r?.iso_3166_1 === 'US' && extractCert(r));
+    const gbEntry = list.find((r: any) => r?.iso_3166_1 === 'GB' && extractCert(r));
+    const anyEntry = list.find((r: any) => extractCert(r));
+    const chosen = usEntry || gbEntry || anyEntry;
+    if (chosen) contentRating = mapTmdbCertification(String(extractCert(chosen)));
+  }
+
+  // Country & Language
+  const countries = Array.isArray(d.production_countries) ? d.production_countries : [];
+  const country = String(countries[0]?.name || (Array.isArray(d.origin_country) && d.origin_country[0]) || 'United States').trim();
+
+  const origLangCode = String(d.original_language || '').trim().toLowerCase();
+  const spoken = Array.isArray(d.spoken_languages) ? d.spoken_languages : [];
+  const matchedLang = spoken.find((l: any) => String(l?.iso_639_1 || '').toLowerCase() === origLangCode);
+  const language = String(
+    matchedLang?.english_name || matchedLang?.name || TMDB_LANG_MAP[origLangCode] || spoken[0]?.english_name || 'English'
+  ).trim();
+
+  // Rating
+  const imdbRating =
+    typeof d.vote_average === 'number' && Number.isFinite(d.vote_average)
+      ? Math.round(Math.min(10, Math.max(0, d.vote_average)) * 10) / 10
+      : 0;
+
+  // Cast, Director, Creator
+  const castArr = Array.isArray(d.credits?.cast) ? d.credits.cast : [];
+  const castMembers = castArr
+    .map((c: any) => String(c?.name || '').trim())
+    .filter(Boolean)
+    .slice(0, 12)
+    .join(', ');
+
+  const crewArr = Array.isArray(d.credits?.crew) ? d.credits.crew : [];
+  const directors = Array.from(
+    new Set(
+      crewArr
+        .filter((c: any) => c?.job === 'Director' || c?.job === 'Series Director')
+        .map((c: any) => String(c?.name || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 4);
+
+  const creators = isTv
+    ? Array.isArray(d.created_by)
+      ? d.created_by.map((c: any) => String(c?.name || '').trim()).filter(Boolean).slice(0, 4)
+      : []
+    : Array.from(
+        new Set(
+          crewArr
+            .filter((c: any) => c?.job === 'Writer' || c?.job === 'Screenplay' || c?.job === 'Story')
+            .map((c: any) => String(c?.name || '').trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 4);
+
+  const director = directors.join(', ') || (isTv ? creators.join(', ') : '');
+  const creator = creators.join(', ') || (!isTv ? directors.join(', ') : '');
+
+  // YouTube Trailer
+  const videos = Array.isArray(d.videos?.results) ? d.videos.results : [];
+  const ytVideos = videos.filter(
+    (v: any) => v?.site === 'YouTube' && typeof v?.key === 'string' && /^[a-zA-Z0-9_-]{6,20}$/.test(v.key)
+  );
+  const pickedVideo =
+    ytVideos.find((v: any) => v.type === 'Trailer' && v.official) ||
+    ytVideos.find((v: any) => v.type === 'Trailer') ||
+    ytVideos.find((v: any) => v.type === 'Teaser' && v.official) ||
+    ytVideos.find((v: any) => v.type === 'Teaser') ||
+    null;
+
+  // Genres
+  const genres = Array.isArray(d.genres)
+    ? d.genres.map((g: any) => String(g?.name || '').trim()).filter(Boolean)
+    : [];
+
+  // Keywords
+  const rawKeywords = isTv
+    ? Array.isArray(d.keywords?.results)
+      ? d.keywords.results
+      : []
+    : Array.isArray(d.keywords?.keywords)
+    ? d.keywords.keywords
+    : [];
+  const keywords = rawKeywords
+    .map((k: any) => String(k?.name || '').trim())
+    .filter(Boolean)
+    .slice(0, 12)
+    .join(', ');
+
+  // OTT Platforms from networks + watch/providers (US, BD, IN, GB)
+  const providerNames: string[] = [];
+  if (isTv && Array.isArray(d.networks)) {
+    for (const net of d.networks) {
+      if (net?.name) providerNames.push(String(net.name));
+    }
+  }
+  const wpResults = d['watch/providers']?.results || {};
+  for (const region of ['US', 'BD', 'IN', 'GB']) {
+    const flatrate = wpResults?.[region]?.flatrate;
+    if (Array.isArray(flatrate)) {
+      for (const p of flatrate) {
+        if (p?.provider_name) providerNames.push(String(p.provider_name));
+      }
+    }
+  }
+  const ottPlatforms = mapTmdbOttPlatforms(providerNames);
+
+  res.json({
+    tmdb_id: Number(d.id || rawId),
+    media_type: rawType,
+    title,
+    slug: slugify(title),
+    original_title: originalTitle,
+    overview: shortOverview,
+    full_description: fullOverview,
+    release_year: releaseYear,
+    end_year: endYear,
+    status,
+    content_rating: contentRating,
+    country,
+    language,
+    imdb_rating: imdbRating,
+    cast_members: castMembers,
+    director,
+    creator,
+    poster_url: buildTmdbImageUrl(d.poster_path, 'w500'),
+    backdrop_url: buildTmdbImageUrl(d.backdrop_path, 'original'),
+    youtube_trailer_id: pickedVideo ? String(pickedVideo.key) : '',
+    seo_title: `${title}${releaseYear ? ` (${releaseYear})` : ''}`,
+    seo_meta_description: trimSeoDescription(fullOverview, 155),
+    keywords,
+    genres,
+    ott_platforms: ottPlatforms,
+    seasons_count: isTv ? Number(d.number_of_seasons || 0) : 0,
+    episodes_count: isTv ? Number(d.number_of_episodes || 0) : 0,
+  });
+});

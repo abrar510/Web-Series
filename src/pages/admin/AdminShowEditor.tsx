@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Genre, MediaAsset } from '../../types';
-import { adminApi } from '../../services/api';
+import { adminApi, TmdbSearchResult, TmdbDetails } from '../../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../../components/TrailerModal';
 import { SmartImage } from '../../components/SmartImage';
 import { OTT_PLATFORMS } from '../../components/OttPlatformsBar';
@@ -18,6 +18,9 @@ import {
   Image as ImageIcon,
   BookmarkPlus,
   Play,
+  Search,
+  Loader2,
+  Film,
 } from 'lucide-react';
 
 interface AdminShowEditorProps {
@@ -59,6 +62,16 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
   // Image preview error states
   const [posterPreviewError, setPosterPreviewError] = useState(false);
   const [backdropPreviewError, setBackdropPreviewError] = useState(false);
+
+  // TMDB Auto-Import state
+  const [tmdbConfigured, setTmdbConfigured] = useState<boolean | null>(null);
+  const [tmdbQuery, setTmdbQuery] = useState('');
+  const [tmdbType, setTmdbType] = useState<'multi' | 'tv' | 'movie'>('multi');
+  const [tmdbSearching, setTmdbSearching] = useState(false);
+  const [tmdbImportingKey, setTmdbImportingKey] = useState<string | null>(null);
+  const [tmdbResults, setTmdbResults] = useState<TmdbSearchResult[]>([]);
+  const [tmdbHasSearched, setTmdbHasSearched] = useState(false);
+  const [tmdbError, setTmdbError] = useState<string | null>(null);
 
   // Form Fields
   const [title, setTitle] = useState('');
@@ -114,6 +127,10 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
         setR2Configured(Boolean(res.r2Configured));
       })
       .catch(console.error);
+    adminApi
+      .getTmdbStatus()
+      .then((res) => setTmdbConfigured(Boolean(res.configured)))
+      .catch(() => setTmdbConfigured(false));
 
     if (isEditing && showId) {
       setLoading(true);
@@ -177,6 +194,134 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
       setSelectedOttPlatforms(selectedOttPlatforms.filter((id) => id !== platformId));
     } else {
       setSelectedOttPlatforms([...selectedOttPlatforms, platformId]);
+    }
+  };
+
+  const matchTmdbGenresToDb = (tmdbGenreNames: string[]): { matchedIds: string[]; unmatched: string[] } => {
+    const matchedIds = new Set<string>();
+    const unmatched: string[] = [];
+
+    const aliasMap: Record<string, string[]> = {
+      'science fiction': ['sci-fi', 'scifi'],
+      'sci-fi & fantasy': ['sci-fi', 'fantasy'],
+      'action & adventure': ['action', 'adventure'],
+      'war & politics': ['drama', 'war'],
+      crime: ['crime'],
+      drama: ['drama'],
+      mystery: ['mystery'],
+      thriller: ['thriller'],
+      comedy: ['comedy'],
+      fantasy: ['fantasy'],
+      action: ['action'],
+    };
+
+    for (const rawName of tmdbGenreNames) {
+      const lower = rawName.trim().toLowerCase();
+      if (!lower) continue;
+      const candidates = new Set<string>([lower, ...(aliasMap[lower] || [])]);
+      let found = false;
+      for (const g of genresList) {
+        const gName = g.name.trim().toLowerCase();
+        const gSlug = g.slug.trim().toLowerCase();
+        if (candidates.has(gName) || candidates.has(gSlug) || gName.includes(lower) || lower.includes(gName)) {
+          matchedIds.add(g.id);
+          found = true;
+        }
+      }
+      if (!found) unmatched.push(rawName);
+    }
+
+    return { matchedIds: Array.from(matchedIds), unmatched };
+  };
+
+  const handleTmdbSearch = async () => {
+    const q = tmdbQuery.trim();
+    if (!q) return;
+    setTmdbError(null);
+    setTmdbSearching(true);
+    setTmdbHasSearched(true);
+    try {
+      const res = await adminApi.searchTmdb(q, tmdbType);
+      setTmdbResults(res.results || []);
+    } catch (err: any) {
+      setTmdbResults([]);
+      setTmdbError(err?.message || 'Failed to search TMDB.');
+    } finally {
+      setTmdbSearching(false);
+    }
+  };
+
+  const applyTmdbDetails = (d: TmdbDetails) => {
+    setTitle(d.title || '');
+    if (!isEditing || !slug.trim()) {
+      setSlug(d.slug || '');
+    }
+    setOriginalTitle(d.original_title || d.title || '');
+    setOverview(d.overview || '');
+    setFullDescription(d.full_description || d.overview || '');
+    if (d.release_year) setReleaseYear(d.release_year);
+    setEndYear(d.end_year ? String(d.end_year) : '');
+    setStatus(d.status || 'Ongoing');
+    if (d.content_rating && CONTENT_RATINGS.includes(d.content_rating)) {
+      setContentRating(d.content_rating);
+    }
+    if (d.country) setCountry(d.country);
+    if (d.language) setLanguage(d.language);
+    setImdbRating(String(d.imdb_rating ?? 0));
+    setCastMembers(d.cast_members || '');
+    setDirector(d.director || '');
+    setCreator(d.creator || '');
+    if (d.poster_url) setPosterUrl(d.poster_url);
+    if (d.backdrop_url) setBackdropUrl(d.backdrop_url);
+    setYoutubeTrailerId(d.youtube_trailer_id || '');
+    setSeoTitle(d.seo_title || d.title || '');
+    setSeoMetaDescription(d.seo_meta_description || '');
+    setKeywords(d.keywords || '');
+
+    const { matchedIds, unmatched } = matchTmdbGenresToDb(d.genres || []);
+    if (matchedIds.length > 0) {
+      setSelectedGenreIds(matchedIds);
+    }
+    if (Array.isArray(d.ott_platforms) && d.ott_platforms.length > 0) {
+      const validIds = d.ott_platforms.filter((id) => OTT_PLATFORMS.some((p) => p.id === id));
+      if (validIds.length > 0) {
+        setSelectedOttPlatforms(validIds);
+      }
+    }
+
+    const parts: string[] = [`Imported "${d.title}" (${d.release_year}) from TMDB.`];
+    if (d.media_type === 'tv' && d.seasons_count > 0) {
+      parts.push(`Info: ${d.seasons_count} season${d.seasons_count === 1 ? '' : 's'}, ${d.episodes_count} episodes.`);
+    }
+    if (d.ott_platforms?.length > 0) {
+      const names = d.ott_platforms
+        .map((id) => OTT_PLATFORMS.find((p) => p.id === id)?.name)
+        .filter(Boolean)
+        .join(', ');
+      if (names) parts.push(`Matched OTT: ${names}.`);
+    }
+    if (unmatched.length > 0) {
+      parts.push(`Unmatched TMDB genres: ${unmatched.join(', ')}.`);
+    }
+    parts.push('Review the fields below and click Publish when ready.');
+    setSuccessMsg(parts.join(' '));
+  };
+
+  const handleTmdbImport = async (item: TmdbSearchResult) => {
+    const key = `${item.media_type}-${item.id}`;
+    setTmdbError(null);
+    setError(null);
+    setSuccessMsg(null);
+    setTmdbImportingKey(key);
+    try {
+      const details = await adminApi.getTmdbDetails(item.media_type, item.id);
+      applyTmdbDetails(details);
+      setTmdbResults([]);
+      setTmdbHasSearched(false);
+    } catch (err: any) {
+      setTmdbError(err?.message || 'Failed to import details from TMDB.');
+    } finally {
+      setTmdbImportingKey(null);
     }
   };
 
@@ -418,6 +563,162 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
 
       {/* Form Sections */}
       <div className="space-y-6">
+        {/* TMDB Auto-Import */}
+        <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-200">
+                Auto-Fill from TMDB
+              </h2>
+              <p className="text-[11px] text-neutral-400 mt-0.5">
+                Search any TV series or movie on TMDB and select a result to auto-fill title, synopsis, cast, crew, posters, trailer, genres, SEO tags, and OTT platforms.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800 shrink-0">
+              {([
+                { value: 'multi', label: 'All' },
+                { value: 'tv', label: 'TV Series' },
+                { value: 'movie', label: 'Movie' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setTmdbType(opt.value)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                    tmdbType === opt.value
+                      ? 'bg-rose-600 text-white'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {tmdbConfigured === false && (
+            <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/70 text-[11px] text-amber-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <strong>TMDB_API_KEY</strong> is not configured on the server yet. Add it in your server environment variables / AI Studio Secrets locally, or run{' '}
+                <code className="font-mono text-amber-100">npx wrangler secret put TMDB_API_KEY</code> for your live Cloudflare site.
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+              <input
+                type="text"
+                value={tmdbQuery}
+                onChange={(e) => setTmdbQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleTmdbSearch();
+                  }
+                }}
+                disabled={tmdbConfigured === false}
+                placeholder="Search TMDB by title (e.g. Breaking Bad, Inception, Squid Game)..."
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500 disabled:opacity-50"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleTmdbSearch}
+              disabled={tmdbConfigured === false || tmdbSearching || !tmdbQuery.trim()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              {tmdbSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              <span>{tmdbSearching ? 'Searching...' : 'Search TMDB'}</span>
+            </button>
+          </div>
+
+          {tmdbError && (
+            <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{tmdbError}</span>
+            </div>
+          )}
+
+          {tmdbResults.length > 0 && (
+            <div className="space-y-2 pt-1 max-h-96 overflow-y-auto pr-1">
+              <div className="flex items-center justify-between text-[11px] text-neutral-400">
+                <span>Select a result to auto-fill all post fields ({tmdbResults.length} found):</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTmdbResults([]);
+                    setTmdbHasSearched(false);
+                  }}
+                  className="text-neutral-500 hover:text-white cursor-pointer inline-flex items-center gap-1"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Close</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {tmdbResults.map((item) => {
+                  const key = `${item.media_type}-${item.id}`;
+                  const isImporting = tmdbImportingKey === key;
+                  return (
+                    <div
+                      key={key}
+                      className="flex items-start gap-3 p-2.5 rounded-lg bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition-colors"
+                    >
+                      <div className="w-12 aspect-[2/3] rounded overflow-hidden bg-neutral-900 border border-neutral-800 shrink-0 flex items-center justify-center">
+                        <SmartImage
+                          src={item.poster_url}
+                          alt={item.title}
+                          eager
+                          className="w-full h-full object-cover"
+                          fallback={<Film className="w-4 h-4 text-neutral-700" />}
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-bold text-white truncate">{item.title}</h3>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-neutral-400 font-mono">
+                              <span className="uppercase text-rose-400 font-semibold">
+                                {item.media_type === 'tv' ? 'TV' : 'Movie'}
+                              </span>
+                              {item.release_year && <span>· {item.release_year}</span>}
+                              {item.rating > 0 && (
+                                <span className="inline-flex items-center gap-0.5 text-amber-400">
+                                  · <Star className="w-2.5 h-2.5 fill-amber-400" />
+                                  {item.rating.toFixed(1)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleTmdbImport(item)}
+                            disabled={tmdbImportingKey !== null}
+                            className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            {isImporting && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>{isImporting ? 'Importing...' : 'Import'}</span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-neutral-500 line-clamp-2 leading-snug">
+                          {item.overview || 'No description available on TMDB.'}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {tmdbHasSearched && !tmdbSearching && !tmdbError && tmdbResults.length === 0 && (
+            <p className="text-xs text-neutral-500">No matching titles found on TMDB.</p>
+          )}
+        </div>
+
         {/* Section 1: Basic Information */}
         <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-5 space-y-4">
           <h2 className="text-sm font-bold uppercase tracking-wider text-neutral-200">

@@ -382,4 +382,61 @@ export const adminApi = {
       liveSiteUrl: string;
     }>('/api/admin/sync-all', { method: 'POST' });
   },
+
+  // TMDB Auto-Import
+  getTmdbStatus: () => {
+    return request<{ configured: boolean }>('/api/admin/tmdb/status');
+  },
+
+  searchTmdb: (query: string, type: 'multi' | 'tv' | 'movie' = 'multi') => {
+    const sp = new URLSearchParams({ q: query, type });
+    return request<{ results: TmdbSearchResult[] }>(`/api/admin/tmdb/search?${sp.toString()}`);
+  },
+
+  getTmdbDetails: (type: 'tv' | 'movie', id: number) => {
+    return request<TmdbDetails>(`/api/admin/tmdb/details/${type}/${encodeURIComponent(String(id))}`);
+  },
 };
+
+export interface TmdbSearchResult {
+  id: number;
+  media_type: 'tv' | 'movie';
+  title: string;
+  original_title: string;
+  release_year: number | null;
+  rating: number;
+  overview: string;
+  poster_url: string;
+  backdrop_url: string;
+  original_language: string;
+}
+
+export interface TmdbDetails {
+  tmdb_id: number;
+  media_type: 'tv' | 'movie';
+  title: string;
+  slug: string;
+  original_title: string;
+  overview: string;
+  full_description: string;
+  release_year: number;
+  end_year: number | null;
+  status: 'Ongoing' | 'Completed' | 'Upcoming';
+  content_rating: string;
+  country: string;
+  language: string;
+  imdb_rating: number;
+  cast_members: string;
+  director: string;
+  creator: string;
+  poster_url: string;
+  backdrop_url: string;
+  youtube_trailer_id: string;
+  seo_title: string;
+  seo_meta_description: string;
+  keywords: string;
+  genres: string[];
+  ott_platforms: string[];
+  seasons_count: number;
+  episodes_count: number;
+}
